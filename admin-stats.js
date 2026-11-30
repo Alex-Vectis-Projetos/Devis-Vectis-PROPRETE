@@ -83,7 +83,7 @@
     '.vst-empty{padding:18px 4px;color:var(--muted);font-size:13px}',
     '.vst-src{display:inline-block;margin-top:6px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);font-size:11px;color:var(--muted)}',
     '.vst-src.ok{border-color:#3a9d4d;color:#7fdc8e}',
-    '.vst-kpi.na .v{color:var(--muted)}',
+    '.vst-kpi.na .v{color:var(--muted);font-size:16px;font-weight:600}',
     '@media(max-width:520px){.vst-head{padding-right:46px}.vst-close{position:absolute;right:0;top:calc(12px + env(safe-area-inset-top,0px))}.vst-row{grid-template-columns:minmax(80px,38%) 1fr auto}.vst-kpi .v{font-size:24px}.vst-cmp{margin-left:0}}'
   ].join('\n');
 
