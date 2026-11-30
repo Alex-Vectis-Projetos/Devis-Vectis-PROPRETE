@@ -333,7 +333,8 @@ test('consentement : Personnaliser — nécessaire toujours actif, mesure d’au
   assert.equal(await p.evaluate(() => document.querySelector('#vcBar .vc-main').hidden), true);
   const st = await p.evaluate(() => ({ aud: document.getElementById('vcAud').checked, role: document.getElementById('vcAud').getAttribute('role'), txt: document.querySelector('#vcBar .vc-custom').innerText, btn: [...document.querySelectorAll('#vcBar .vc-custom button')].map((b) => b.textContent), sw: document.querySelectorAll('#vcBar .vc-custom input').length }));
   assert.equal(st.aud, false, 'désactivée par défaut');
-  assert.equal(st.sw, 1, 'seule catégorie facultative existante : la mesure d’audience');
+  assert.equal(st.sw, 2, 'deux catégories facultatives : la mesure d’audience et la mesure de la publicité (Google Ads)');
+  assert.equal(await p.evaluate(() => document.getElementById('vcAds').checked), false, 'publicité désactivée par défaut');
   assert.match(st.txt, /Fonctionnement du site \(nécessaire\)[\s\S]*Toujours actif/);
   assert.match(st.txt, /Ne peut pas être désactivé/);
   assert.match(st.txt, /Mesure d’audience/);
@@ -424,8 +425,10 @@ test('page « Gestion des cookies » : état, Tout refuser / Tout accepter, pers
     const errors = []; p.on('pageerror', (e) => errors.push(String(e)));
     await p.goto(base + '/gestion-des-cookies.html'); await p.waitForTimeout(500);
     if (!stats) {
-      assert.equal(await p.evaluate(() => document.getElementById('cbtns').hidden), true, label);
+      // la mesure d'audience n'est pas en service, mais le choix sur la publicité (Google Ads) reste proposé
+      assert.equal(await p.evaluate(() => document.getElementById('cbtns').hidden), false, label);
       assert.match(await p.textContent('#cstate'), /n’est pas en service/);
+      assert.equal(await p.evaluate(() => document.getElementById('cAds').checked), false, 'publicité désactivée par défaut');
     } else {
       assert.equal(await p.evaluate(() => document.getElementById('cbtns').hidden), false);
       assert.match(await p.textContent('#cstate'), /pas encore fait de choix/);
