@@ -7,7 +7,7 @@
 - `stats-consent.js` / `legal/consent-panel.js` / `gestion-des-cookies.html` : nouvelle catégorie « Mesure de la publicité (Google Ads) » (clé locale
   `vectis_ads_consent`, désactivée par défaut, DNT/GPC l'emportent, 6 mois). « Tout refuser » refuse les deux catégories.
 - `server/src/marketing-admin.js` : `GET /api/admin/marketing/overview` (admin, lecture seule, sans cache). Aucune table ni migration.
-- `admin-stats.js` : onglets **Statistiques | Marketing & Publicité** dans la même fenêtre ; filtres identiques.
+- `index.html` + `admin-stats.js` : deux panneaux indépendants, chacun ouvert par sa propre icône du dock admin (Statistiques, puis Marketing & Publicité juste à côté) ; même fenêtre et mêmes filtres, aucun onglet dans Statistiques.
 - Aucun changement : `mailer.js`, OAuth Gmail, `auth.js`, `quotes.js`, base SQLite, Docker, formulaire.
 
 ## À faire sur le serveur AVANT que l'étiquette fonctionne (hors dépôt, autorisation requise)

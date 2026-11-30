@@ -184,12 +184,19 @@ test('API admin marketing : une seule route GET, derrière requireAdmin, sans ca
   assert.deepEqual(snap(), before, 'lecture seule');
 });
 
-test('admin-stats.js : onglets Statistiques / Marketing & Publicité, textContent uniquement, vue Statistiques inchangée', () => {
+test('deux panneaux indépendants : icône Statistiques inchangée + nouvelle icône Marketing & Publicité à côté, même fenêtre admin, textContent uniquement', () => {
   const t = read('admin-stats.js');
-  assert.match(t, /\['stats', 'Statistiques'\], \['marketing', 'Marketing & Publicité'\]/);
+  assert.match(t, /function open\(ctx, info, view\)/);
+  assert.match(t, /view === 'marketing' \? 'marketing' : 'stats'/);
   assert.match(t, /\/api\/admin\/marketing\/overview/);
   assert.match(t, /\/api\/admin\/stats\/overview/);
+  assert.ok(!/vst-tab/.test(t), 'aucun onglet dans le panneau Statistiques');
   assert.ok(!/innerHTML|insertAdjacentHTML|eval\(/.test(t.replace(/\/\*[\s\S]*?\*\//g, '')));
+  const h = read('index.html');
+  assert.ok(h.indexOf('id="vStats"') > 0 && h.indexOf('id="vMkt"') > h.indexOf('id="vStats"'));
+  assert.match(h, /id="vMkt" hidden aria-label="Marketing &amp; Publicité"/);
+  assert.match(h, /\$\('#vStats'\)\.addEventListener\('click',function\(\)\{statsOpen\('stats'\)\}\)/);
+  assert.match(h, /\$\('#vMkt'\)\.addEventListener\('click',function\(\)\{statsOpen\('marketing'\)\}\)/);
 });
 
 test('le mailer, le flux OAuth Gmail et les routes d’e-mail ne sont pas touchés par cette fonctionnalité', () => {

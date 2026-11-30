@@ -134,48 +134,48 @@ test('panneau de choix : Tout refuser refuse audience ET publicité ; Tout accep
   await dntCtx.close();
 });
 
-async function openAdmin(viewport) {
+async function openAdmin(viewport, view) {
   const ctx = await browser.newContext({ viewport });
   const p = await ctx.newPage();
   const errors = []; p.on('pageerror', (e) => errors.push(String(e)));
   await p.goto(base + '/'); await p.waitForTimeout(300);
   await p.addScriptTag({ url: '/admin-stats.js' });
-  await p.evaluate(() => window.VectisStats.open({ csrf: () => 'x', toast() {}, unauthorized() {} }, { today: new Date().toISOString().slice(0, 10) }));
+  await p.evaluate((v) => window.VectisStats.open({ csrf: () => 'x', toast() {}, unauthorized() {} }, { today: new Date().toISOString().slice(0, 10) }, v), view);
   await p.waitForSelector('#vst .vst-kpi', { timeout: 8000 });
   return { ctx, p, errors };
 }
 
-test('tableau de bord : onglets Statistiques / Marketing & Publicité, indicateurs classés par source, rien d’inventé, vue Statistiques intacte', async () => {
-  const { ctx, p, errors } = await openAdmin({ width: 1280, height: 900 });
-  const tabs = await p.$$eval('#vst .vst-tab', (a) => a.map((b) => [b.textContent, b.getAttribute('aria-selected')]));
-  assert.deepEqual(tabs, [['Statistiques', 'true'], ['Marketing & Publicité', 'false']]);
-  const before = await p.textContent('#vst .vst-body');
-  assert.match(before, /Visiteurs \(visiteurs-jours\)/);
-  await p.click('#vst .vst-tab:nth-child(2)');
-  await p.waitForFunction(() => /Étiquette Google Ads AW-18603243487/.test(document.querySelector('#vst .vst-body').textContent));
+test('deux panneaux indépendants : Statistiques (inchangé, sans onglets) et Marketing & Publicité (indicateurs classés par source, rien d’inventé)', async () => {
+  const st = await openAdmin({ width: 1280, height: 900 }, 'stats');
+  assert.equal(await st.p.textContent('#vst-t span'), 'Statistiques');
+  assert.equal(await st.p.$('#vst .vst-tab'), null, 'aucun onglet');
+  const stats = await st.p.textContent('#vst .vst-body');
+  assert.match(stats, /Visiteurs \(visiteurs-jours\)/);
+  assert.ok(!/Google Ads|Marketing/.test(stats), 'le panneau Statistiques ne montre que les statistiques internes');
+  if (process.env.SHOTS_DIR) await st.p.screenshot({ path: path.join(process.env.SHOTS_DIR, 'panel-statistiques.png') });
+  assert.deepEqual(st.errors, []);
+  await st.ctx.close();
+
+  const { ctx, p, errors } = await openAdmin({ width: 1280, height: 900 }, 'marketing');
   assert.equal(await p.textContent('#vst-t span'), 'Marketing & Publicité');
+  await p.waitForFunction(() => /Étiquette Google Ads AW-18603243487/.test(document.querySelector('#vst .vst-body').textContent));
   const txt = await p.textContent('#vst .vst-body');
   for (const l of ['Visites provenant de Google Ads', 'Visiteurs du site', 'Sessions', 'Clics sur les annonces', 'Impressions des annonces', 'Demandes de devis reçues', 'Conversions enregistrées par Google Ads', 'Taux de conversion', 'Investissement publicitaire', 'Coût par clic (CPC)', 'Coût par conversion', 'Données VECTIS', 'Google Ads API à connecter', 'Attribution à activer']) assert.ok(txt.includes(l), l);
-  const na = await p.$$eval('#vst .vst-kpi.na', (a) => a.length);
-  assert.equal(na, 7, 'sept indicateurs non disponibles, aucun chiffre inventé');
+  assert.equal(await p.$$eval('#vst .vst-kpi.na', (a) => a.length), 7, 'sept indicateurs non disponibles, aucun chiffre inventé');
   assert.ok(await p.$('#vst .vst-box svg'), 'graphiques présents');
-  await p.click('#vst .vst-chip:nth-child(2)');   // 7 jours : mêmes filtres que Statistiques
+  await p.click('#vst .vst-chip:nth-child(2)');
   await p.waitForTimeout(500);
   assert.match(await p.textContent('#vst .vst-body'), /Étiquette Google Ads/);
-  await p.click('#vst .vst-tab:nth-child(1)');
-  await p.waitForFunction(() => /Visiteurs \(visiteurs-jours\)/.test(document.querySelector('#vst .vst-body').textContent));
-  assert.equal(await p.textContent('#vst-t span'), 'Statistiques');
+  if (process.env.SHOTS_DIR) { await p.waitForTimeout(300); await p.screenshot({ path: path.join(process.env.SHOTS_DIR, 'panel-marketing.png'), fullPage: false }); }
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
 test('tableau de bord Marketing : sur mobile, pas de défilement horizontal', async () => {
-  const { ctx, p, errors } = await openAdmin({ width: 390, height: 800 });
-  await p.click('#vst .vst-tab:nth-child(2)');
+  const { ctx, p, errors } = await openAdmin({ width: 390, height: 800 }, 'marketing');
   await p.waitForFunction(() => /Étiquette Google Ads/.test(document.querySelector('#vst .vst-body').textContent));
   const w = await p.evaluate(() => { const c = document.querySelector('#vst .vst-card'); return [c.scrollWidth, c.clientWidth, document.documentElement.scrollWidth, document.documentElement.clientWidth]; });
   assert.ok(w[0] <= w[1] + 1 && w[2] <= w[3] + 1, JSON.stringify(w));
-  if (process.env.SHOTS_DIR) await p.screenshot({ path: path.join(process.env.SHOTS_DIR, 'marketing-mobile.png'), fullPage: false });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

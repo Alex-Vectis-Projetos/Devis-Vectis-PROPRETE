@@ -81,10 +81,6 @@
     '.vst-foot{margin:18px 0 0;font-size:12px;color:var(--muted)}',
     '.vst-off{margin:0 0 14px;padding:10px 14px;border:1px solid var(--gold);border-radius:10px;color:var(--gold-hi);font-size:13px;line-height:1.5}',
     '.vst-empty{padding:18px 4px;color:var(--muted);font-size:13px}',
-    '.vst-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}',
-    '.vst-tab{min-height:38px;padding:6px 16px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit;font-weight:600;cursor:pointer}',
-    '.vst-tab[aria-selected=true]{background:var(--gold);border-color:var(--gold);color:#16120a}',
-    '.vst-tab:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}',
     '.vst-src{display:inline-block;margin-top:6px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);font-size:11px;color:var(--muted)}',
     '.vst-src.ok{border-color:#3a9d4d;color:#7fdc8e}',
     '.vst-kpi.na .v{color:var(--muted)}',
@@ -522,21 +518,6 @@
     head.appendChild(x);
     card.appendChild(head);
 
-    var tabs = el('div', 'vst-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Sections');
-    var tabEls = {};
-    [['stats', 'Statistiques'], ['marketing', 'Marketing & Publicité']].forEach(function (a) {
-      var t = el('button', 'vst-tab', a[1]); t.type = 'button'; t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', a[0] === S.view ? 'true' : 'false');
-      t.onclick = function () {
-        if (S.view === a[0]) return;
-        S.view = a[0]; S.data = null;
-        Object.keys(tabEls).forEach(function (k2) { tabEls[k2].setAttribute('aria-selected', k2 === S.view ? 'true' : 'false'); });
-        var h2 = root.querySelector('#vst-t span'); if (h2) h2.textContent = S.view === 'marketing' ? 'Marketing & Publicité' : 'Statistiques';
-        load();
-      };
-      tabEls[a[0]] = t; tabs.appendChild(t);
-    });
-    card.appendChild(tabs);
-
     var bar = el('div', 'vst-bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Période');
     var chips = {};
     RANGES.forEach(function (a) {
@@ -572,12 +553,17 @@
     S.chips = chips; S.f = f; S.t = t;
   }
 
-  function open(ctx, info) {
+  // view : 'stats' (défaut, panneau Statistiques inchangé) ou 'marketing' (panneau Marketing & Publicité, indépendant, ouvert par sa propre icône)
+  function open(ctx, info, view) {
+    var v = view === 'marketing' ? 'marketing' : 'stats';
+    if (S.view !== v) { S.view = v; S.data = null; }
     S.ctx = ctx;
     S.opener = document.activeElement;
     if (!S.root) build();
     var today = info && info.today;
     if (today && !S.from) { S.to = today; S.from = today; S.t.value = today; S.f.value = today; S.t.max = today; S.f.max = today; }
+    var ttl = S.root.querySelector('#vst-t span'); if (ttl) ttl.textContent = v === 'marketing' ? 'Marketing & Publicité' : 'Statistiques';
+    S.root.setAttribute('data-view', v);
     S.root.hidden = false;
     document.body.style.overflow = 'hidden';
     S.root.querySelector('.vst-close').focus();

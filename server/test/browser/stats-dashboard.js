@@ -81,7 +81,8 @@ test('dock : icône de statistiques sans texte, entre les réglages et « — »
     const b = document.getElementById('vStats');
     return { ids, text: b.textContent.trim(), title: b.title, aria: b.getAttribute('aria-label'), hasSvg: !!b.querySelector('svg path'), color: getComputedStyle(b.querySelector('svg')).color };
   });
-  assert.deepEqual(r.ids, ['vGear', 'vStats', 'vMin', 'vEnd']);
+  assert.deepEqual(r.ids, ['vGear', 'vStats', 'vMkt', 'vMin', 'vEnd']);   // Marketing & Publicité : icône propre, juste à côté de Statistiques
+  assert.equal(await p.evaluate(() => { const m = document.getElementById('vMkt'); return m.title + '|' + m.getAttribute('aria-label') + '|' + m.textContent.trim() + '|' + m.hidden; }), 'Marketing & Publicité|Marketing & Publicité||false');
   assert.equal(r.text, '');
   assert.equal(r.title, 'Statistiques');
   assert.equal(r.aria, 'Statistiques');
@@ -96,6 +97,7 @@ test('production : sans route de statistiques ou sans session, aucune icône et 
     const { ctx, p } = await open(o);
     await p.waitForTimeout(600);
     assert.equal(await p.evaluate(() => document.getElementById('vStats').hidden), true, JSON.stringify(o));
+    assert.equal(await p.evaluate(() => document.getElementById('vMkt').hidden), true, JSON.stringify(o));
     assert.equal(await p.isVisible('#vStats'), false);
     assert.ok(!requested.includes('/admin-stats.js'));
     await ctx.close();
