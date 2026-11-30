@@ -81,6 +81,13 @@
     '.vst-foot{margin:18px 0 0;font-size:12px;color:var(--muted)}',
     '.vst-off{margin:0 0 14px;padding:10px 14px;border:1px solid var(--gold);border-radius:10px;color:var(--gold-hi);font-size:13px;line-height:1.5}',
     '.vst-empty{padding:18px 4px;color:var(--muted);font-size:13px}',
+    '.vst-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}',
+    '.vst-tab{min-height:38px;padding:6px 16px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit;font-weight:600;cursor:pointer}',
+    '.vst-tab[aria-selected=true]{background:var(--gold);border-color:var(--gold);color:#16120a}',
+    '.vst-tab:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}',
+    '.vst-src{display:inline-block;margin-top:6px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);font-size:11px;color:var(--muted)}',
+    '.vst-src.ok{border-color:#3a9d4d;color:#7fdc8e}',
+    '.vst-kpi.na .v{color:var(--muted)}',
     '@media(max-width:520px){.vst-head{padding-right:46px}.vst-close{position:absolute;right:0;top:calc(12px + env(safe-area-inset-top,0px))}.vst-row{grid-template-columns:minmax(80px,38%) 1fr auto}.vst-kpi .v{font-size:24px}.vst-cmp{margin-left:0}}'
   ].join('\n');
 
@@ -107,7 +114,7 @@
   }
 
   /* ----- state ----- */
-  var S = { ctx: null, root: null, range: '30d', from: '', to: '', compare: true, series: { visitors: true, sessions: true }, data: null, busy: false, tip: null, opener: null };
+  var S = { view: 'stats', ctx: null, root: null, range: '30d', from: '', to: '', compare: true, series: { visitors: true, sessions: true }, data: null, busy: false, tip: null, opener: null };
 
   function ensureStyle() {
     if (document.getElementById('vstStyle')) return;
@@ -335,6 +342,7 @@
     card.textContent = '';
     var d = S.data;
     if (!d) return;
+    if (S.view === 'marketing') { renderMarketing(card, d); return; }
     var r = d.range;
 
     var sub = el('p', 'vst-sub', 'Du ' + fmtDay(r.from, true) + ' au ' + fmtDay(r.to, true) + ' (' + r.days + ' jour' + (r.days > 1 ? 's' : '') + ') · comparé au ' + fmtDay(d.previous.from) + ' – ' + fmtDay(d.previous.to) + ' · fuseau Europe/Paris');
@@ -418,6 +426,64 @@
   }
 
 
+  /* ----- Marketing & Publicité : même cadre, mêmes graphiques ; chaque indicateur indique sa source, aucun chiffre n'est inventé ----- */
+  var SRC_LABEL = { vectis: 'Données VECTIS', tag: 'Étiquette Google (visible dans Google Ads)', attribution: 'Attribution à activer', ads_api: 'Google Ads API à connecter' };
+  function renderMarketing(card, d) {
+    var r = d.range;
+    card.appendChild(el('p', 'vst-sub', 'Du ' + fmtDay(r.from, true) + ' au ' + fmtDay(r.to, true) + ' (' + r.days + ' jour' + (r.days > 1 ? 's' : '') + ') · comparé au ' + fmtDay(d.previous.from) + ' – ' + fmtDay(d.previous.to)));
+    var tagMsg = el('p', 'vst-off', 'Étiquette Google Ads ' + d.ads.tag.id + ' : chargée uniquement après le consentement du visiteur à la mesure de la publicité. ' + d.ads.conversionEvent + ' Les indicateurs ci-dessous sont classés par source : seuls ceux marqués « Données VECTIS » sont des chiffres réels de ce site.');
+    tagMsg.setAttribute('role', 'status');
+    card.appendChild(tagMsg);
+
+    var val = {
+      visitors: [NF.format(d.totals.visitors), d.deltas.visitors],
+      sessions: [NF.format(d.totals.sessions), d.deltas.sessions],
+      quotes: [NF.format(d.quotes.created), d.deltas.quotes],
+      conversion_rate: [d.conversion.rate == null ? '—' : NF1.format(d.conversion.rate) + ' %', undefined, d.conversion.definition + ' (' + NF.format(d.conversion.numerator) + ' ÷ ' + NF.format(d.conversion.denominator) + ')']
+    };
+    var k = el('div', 'vst-grid vst-kpis');
+    d.ads.metrics.forEach(function (m) {
+      var b;
+      if (m.available && val[m.key]) b = kpi(m.label, val[m.key][0], val[m.key][1], val[m.key][2]);
+      else { b = kpi(m.label, 'Non disponible', undefined, m.reason); b.className += ' na'; }
+      b.appendChild(el('span', 'vst-src' + (m.available ? ' ok' : ''), SRC_LABEL[m.source] || m.source));
+      k.appendChild(b);
+    });
+    card.appendChild(k);
+
+    var g1 = el('div', 'vst-grid vst-two');
+    var b1 = box('Évolution quotidienne des visiteurs', 'Source : mesure d’audience VECTIS (avec consentement du visiteur). Visiteurs = visiteurs-jours.');
+    lineChart(b1, d);
+    g1.appendChild(b1);
+    var b2 = box('Demandes de devis et conversions serveur', 'Reçues = enregistrées par l’API ; envoyées = e-mails partis après confirmation du serveur. C’est sur ce second signal que la conversion Google Ads est déclenchée.');
+    quotesChart(b2, d);
+    g1.appendChild(b2);
+    card.appendChild(g1);
+
+    var g2 = el('div', 'vst-grid vst-two');
+    var b3 = box('Visites et conversions', 'Comparaison sur la période : une conversion = un devis envoyé.');
+    var mx = Math.max(d.totals.sessions, d.quotes.sent, 1);
+    bars(b3, [
+      { label: 'Sessions', value: d.totals.sessions },
+      { label: 'Devis reçus', value: d.quotes.created },
+      { label: 'Devis envoyés (conversions)', value: d.quotes.sent, extra: d.conversion.rate == null ? '' : NF1.format(d.conversion.rate) + ' % des sessions' }
+    ], mx, 'g');
+    g2.appendChild(b3);
+    var b4 = box('Investissement et résultats des campagnes', 'Indisponible tant que l’API Google Ads n’est pas connectée : aucun montant n’est affiché ni estimé.');
+    b4.appendChild(el('p', 'vst-empty', 'Clics, impressions, coût, CPC et coût par conversion apparaîtront ici après la connexion de l’API Google Ads.'));
+    g2.appendChild(b4);
+    card.appendChild(g2);
+
+    var g3 = el('div', 'vst-grid vst-even');
+    var b5 = box('Prérequis de l’intégration Google Ads API', 'Lecture seule. Les identifiants ne sont jamais placés dans le navigateur : ils restent côté serveur.');
+    var ul = el('ul', 'vst-nm');
+    d.ads.prerequisites.forEach(function (p) { var li = el('li'); li.appendChild(el('b', null, p.label)); li.appendChild(el('span', null, p.where)); ul.appendChild(li); });
+    b5.appendChild(ul);
+    g3.appendChild(b5);
+    card.appendChild(g3);
+    card.appendChild(el('p', 'vst-foot', 'Couverture : ' + d.coverage.daysWithData + ' jour(s) avec données sur ' + d.coverage.daysInRange + '.'));
+  }
+
   function message(text, isErr, retry) {
     var card = S.root.querySelector('.vst-body');
     card.textContent = '';
@@ -430,8 +496,8 @@
     var q = 'range=' + encodeURIComponent(S.range);
     if (S.range === 'custom') q += '&from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to);
     S.busy = true;
-    if (!S.data) message('Chargement des statistiques…');
-    return request('GET', '/api/admin/stats/overview?' + q).then(function (j) {
+    if (!S.data) message(S.view === 'marketing' ? 'Chargement de Marketing & Publicité…' : 'Chargement des statistiques…');
+    return request('GET', (S.view === 'marketing' ? '/api/admin/marketing/overview?' : '/api/admin/stats/overview?') + q).then(function (j) {
       S.busy = false;
       if (j.status_code === 401) { S.ctx.unauthorized(); close(); return; }
       if (!j.ok) { message(j.message || 'Statistiques indisponibles.', true, load); return; }
@@ -455,6 +521,21 @@
     var x = el('button', 'vst-close', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Fermer les statistiques'); x.title = 'Fermer'; x.onclick = close;
     head.appendChild(x);
     card.appendChild(head);
+
+    var tabs = el('div', 'vst-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Sections');
+    var tabEls = {};
+    [['stats', 'Statistiques'], ['marketing', 'Marketing & Publicité']].forEach(function (a) {
+      var t = el('button', 'vst-tab', a[1]); t.type = 'button'; t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', a[0] === S.view ? 'true' : 'false');
+      t.onclick = function () {
+        if (S.view === a[0]) return;
+        S.view = a[0]; S.data = null;
+        Object.keys(tabEls).forEach(function (k2) { tabEls[k2].setAttribute('aria-selected', k2 === S.view ? 'true' : 'false'); });
+        var h2 = root.querySelector('#vst-t span'); if (h2) h2.textContent = S.view === 'marketing' ? 'Marketing & Publicité' : 'Statistiques';
+        load();
+      };
+      tabEls[a[0]] = t; tabs.appendChild(t);
+    });
+    card.appendChild(tabs);
 
     var bar = el('div', 'vst-bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Période');
     var chips = {};
