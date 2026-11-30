@@ -1,7 +1,8 @@
-/* CONSENTEMENT À LA MESURE D'AUDIENCE — VECTIS.
-   Rôle unique : savoir si le visiteur a accepté ou refusé la mesure d'audience (seule catégorie facultative qui existe), et lui permettre de choisir ou de changer d'avis.
-   Stockage : une seule clé du stockage local, « vectis_stats_consent » = { v, c: "granted" | "denied", t: horodatage }, écrite uniquement
-   lorsque le visiteur clique sur Accepter ou Refuser. Elle ne contient aucune autre donnée, n'est jamais envoyée au serveur et expire après 6 mois.
+/* CONSENTEMENT — VECTIS : mesure d'audience (interne, sans cookie) et mesure de la publicité (Google Ads, étiquette de Google).
+   Rôle unique : savoir si le visiteur a accepté ou refusé chacune de ces deux catégories facultatives, et lui permettre de choisir ou de changer d'avis.
+   Stockage : deux clés du stockage local, « vectis_stats_consent » (audience) et « vectis_ads_consent » (publicité) = { v, c: "granted" | "denied", t: horodatage },
+   écrites uniquement lorsque le visiteur clique sur Accepter, Refuser ou Confirmer. Elles ne contiennent aucune autre donnée, ne sont jamais envoyées au serveur et expirent après 6 mois.
+   Sans choix pour la publicité, l'état est « pas de consentement » : l'étiquette Google n'est ni chargée ni appelée (voir vectis-ads.js).
    Les signaux « Ne pas me suivre » (DNT) et GPC l'emportent sur tout : état « refusé », aucun bandeau.
    Ne fait aucune requête réseau. N'appelle aucune fonction du site. Toute erreur est avalée. */
 (function () {
@@ -9,9 +10,11 @@
   try {
     if (window.VectisConsent) return;
     var KEY = 'vectis_stats_consent';
+    var ADS_KEY = 'vectis_ads_consent';     // publicité (Google Ads) : catégorie distincte de la mesure d'audience
     var TTL = 183 * 24 * 3600 * 1000;      // 6 mois
     var mem = null;                         // repli si le stockage est indisponible : valable pour cette page seulement
     var subs = [];
+    var adsMem = null, adsSubs = [];
 
     function blocked() {
       var n = window.navigator || {};
@@ -44,7 +47,37 @@
       notify();
     }
     function onChange(f) { if (typeof f === 'function') subs.push(f); }
-    window.addEventListener('storage', function (e) { if (e.key === KEY || e.key === null) { mem = null; notify(); } });
+    window.addEventListener('storage', function (e) {
+      if (e.key === KEY || e.key === null) { mem = null; notify(); }
+      if (e.key === ADS_KEY || e.key === null) { adsMem = null; adsNotify(); }
+    });
+
+    // — Publicité (Google Ads) : même règles (DNT/GPC l'emportent, 6 mois, aucun choix = pas de consentement)
+    function adsStored() {
+      try {
+        var o = JSON.parse(window.localStorage.getItem(ADS_KEY));
+        if (o && o.v === 1 && (o.c === 'granted' || o.c === 'denied') && typeof o.t === 'number') {
+          var age = Date.now() - o.t;
+          if (age >= 0 && age < TTL) return o.c;
+        }
+      } catch (e) { /* stockage indisponible ou valeur invalide : pas de choix */ }
+      return null;
+    }
+    function adsGet() {
+      if (blocked()) return 'denied';
+      return adsStored() || adsMem;
+    }
+    function adsNotify() {
+      var c = adsGet();
+      adsSubs.slice().forEach(function (f) { try { f(c); } catch (e) { /* ignoré */ } });
+    }
+    function adsSet(c) {
+      if (c !== 'granted' && c !== 'denied') return;
+      adsMem = c;
+      try { window.localStorage.setItem(ADS_KEY, JSON.stringify({ v: 1, c: c, t: Date.now() })); } catch (e) { /* le choix vaut pour cette page */ }
+      adsNotify();
+    }
+    function adsOnChange(f) { if (typeof f === 'function') adsSubs.push(f); }
 
     var bar = null;
     function removeBar() { if (bar && bar.parentNode) bar.parentNode.removeChild(bar); bar = null; }
@@ -83,9 +116,9 @@
         var main = mk('div', 'vc-main'), custom = mk('div', 'vc-custom'); custom.hidden = true;
 
         // — Niveau 1
-        main.appendChild(mk('h2', 'vc-t', 'Cookies et mesure d’audience')).id = 'vcT';
+        main.appendChild(mk('h2', 'vc-t', 'Cookies, mesure d’audience et publicité')).id = 'vcT';
         var tx = mk('p', 'vc-tx');
-        tx.appendChild(document.createTextNode('VECTIS ne dépose aucun cookie publicitaire. Avec votre accord, le site mesure sa fréquentation (statistiques pseudonymisées, sans nom ni e-mail) pour s’améliorer. Rien n’est mesuré avant votre choix. '));
+        tx.appendChild(document.createTextNode('Avec votre accord, VECTIS mesure sa fréquentation (statistiques pseudonymisées, sans nom ni e-mail) et mesure l’efficacité de ses annonces Google Ads (l’étiquette de Google peut alors déposer des cookies sur votre appareil). Rien n’est mesuré ni déposé avant votre choix. '));
         tx.appendChild(link('Politique de cookies')); tx.appendChild(document.createTextNode('.'));
         main.appendChild(tx);
         var ac = mk('div', 'vc-ac');
@@ -108,22 +141,30 @@
         var d2 = mk('p', 'vc-d', 'Compter les visites, les pages et prestations consultées et les clics sur le téléphone ou l’e-mail, sans cookie, sans nom ni e-mail, pour améliorer le site. Désactivée par défaut. ');
         d2.appendChild(link('En savoir plus')); d2.appendChild(document.createTextNode('.'));
         c2.appendChild(d2);
-        custom.appendChild(c1); custom.appendChild(c2);
+        var c3 = mk('div', 'vc-cat'), r3 = mk('div', 'vc-row');
+        var lab3 = mk('label', '', 'Mesure de la publicité (Google Ads)'); lab3.setAttribute('for', 'vcAds');
+        var sw3 = mk('input', 'vc-sw'); sw3.type = 'checkbox'; sw3.id = 'vcAds'; sw3.setAttribute('role', 'switch'); sw3.checked = false;
+        r3.appendChild(lab3); r3.appendChild(sw3); c3.appendChild(r3);
+        var d3 = mk('p', 'vc-d', 'Permet à Google (Google Ireland Limited) de savoir qu’une demande de devis fait suite à l’une de nos annonces, afin de mesurer leur efficacité. Des cookies de Google peuvent être déposés sur votre appareil. Désactivée par défaut. ');
+        d3.appendChild(link('En savoir plus')); d3.appendChild(document.createTextNode('.'));
+        c3.appendChild(d3);
+        custom.appendChild(c1); custom.appendChild(c2); custom.appendChild(c3);
         var ac2 = mk('div', 'vc-ac2');
         var cf = mk('button', 'vc-btn', 'Confirmer mes choix'); cf.type = 'button'; cf.id = 'vcConfirm';
         var bk = mk('button', 'vc-btn', 'Retour'); bk.type = 'button'; bk.id = 'vcBack';
         ac2.appendChild(cf); ac2.appendChild(bk); custom.appendChild(ac2);
 
-        no.addEventListener('click', function () { set('denied'); });
-        ok.addEventListener('click', function () { set('granted'); });
+        no.addEventListener('click', function () { adsSet('denied'); set('denied'); });
+        ok.addEventListener('click', function () { adsSet('granted'); set('granted'); });
         cu.addEventListener('click', function () { main.hidden = true; custom.hidden = false; sw.focus(); });
         bk.addEventListener('click', function () { custom.hidden = true; main.hidden = false; cu.focus(); });
-        cf.addEventListener('click', function () { set(sw.checked ? 'granted' : 'denied'); });
+        cf.addEventListener('click', function () { var a = sw3.checked ? 'granted' : 'denied', u = sw.checked ? 'granted' : 'denied'; adsSet(a); set(u); });
         bar.appendChild(main); bar.appendChild(custom);
         document.body.appendChild(bar);
       } catch (e) { /* ignoré */ }
     }
 
-    window.VectisConsent = { key: KEY, blocked: blocked, get: get, set: set, onChange: onChange, prompt: prompt };
+    window.VectisConsent = { key: KEY, blocked: blocked, get: get, set: set, onChange: onChange, prompt: prompt,
+      ads: { key: ADS_KEY, get: adsGet, set: adsSet, onChange: adsOnChange } };
   } catch (e) { /* jamais d'impact sur le site */ }
 })();

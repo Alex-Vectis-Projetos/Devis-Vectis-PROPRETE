@@ -27,7 +27,7 @@ test('legal pages: valid skeleton, French, local assets only, no third-party hos
     assert.match(h, /<link rel="stylesheet" href="legal\/legal\.css">/);
     assert.ok(!/<script(?![^>]*\ssrc=)/i.test(h), f + ' : aucun script en ligne');
     for (const m of h.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) assert.ok(/^(stats-consent\.js|legal\/consent-panel\.js)(\?v=\d+)?$/.test(m[1]), f + ' : script inattendu ' + m[1]);
-    assert.ok(!/fonts\.googleapis|fonts\.gstatic|google-analytics|googletagmanager/.test(h), f);
+    assert.ok(!/fonts\.googleapis|fonts\.gstatic|google-analytics/.test(h), f);   // googletagmanager.com n'est nommé que pour informer (étiquette Google Ads, après consentement)
     const hosts = new Set([...h.matchAll(/https?:\/\/([^/"'\s]+)/g)].map((m) => m[1]));
     for (const host of hosts) assert.ok(['www.legifrance.gouv.fr', 'www.cnil.fr', 'eur-lex.europa.eu'].includes(host), f + ' : hôte inattendu ' + host);
   }
