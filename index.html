@@ -7,6 +7,12 @@
 var p=load();window.__loadSiteContent=load;window.__siteContent=p;
 p.then(function(j){var b=j&&j.ok&&j.content&&j.content.banner;if(b&&/^[0-9a-f]{32}$/.test(String(b.imageId||''))){var i=new Image();i.src='/api/site/assets/'+b.imageId}})})();
 </script>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#070707">
+<meta name="apple-mobile-web-app-title" content="VECTIS">
 <link rel="preload" href="fonts/montserrat-latin.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="assets/as-verified.css">
