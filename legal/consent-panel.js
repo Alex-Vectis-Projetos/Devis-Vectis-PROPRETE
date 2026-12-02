@@ -12,10 +12,10 @@
   function render() {
     try {
       if (!C) { st.textContent = 'Aucune mesure d’audience ni de publicité n’est effectuée.'; bt.hidden = true; return; }
-      if (C.blocked()) { st.textContent = 'Votre navigateur envoie le signal « Ne pas me suivre » (DNT) ou GPC : la mesure d’audience et la mesure de la publicité sont désactivées, aucun événement n’est envoyé et l’étiquette Google n’est pas chargée.'; bt.hidden = true; return; }
+      if (C.blocked()) { st.textContent = 'Votre navigateur envoie le signal « Ne pas me suivre » (DNT) ou GPC : la mesure d’audience et la mesure de la publicité sont désactivées, aucun événement n’est envoyé et les étiquettes Google et Meta ne sont pas chargées.'; bt.hidden = true; return; }
       var c = C.get(), a = C.ads ? C.ads.get() : null;
       var one = function (v, nom) { return v === 'granted' ? 'Vous avez accepté ' + nom + '.' : v === 'denied' ? 'Vous avez refusé ' + nom + '.' : 'Vous n’avez pas encore fait de choix pour ' + nom + ' : rien n’est mesuré tant que vous n’avez pas accepté.'; };
-      st.textContent = (active === true ? one(c, 'la mesure d’audience') + ' ' : 'La mesure d’audience n’est pas en service. ') + one(a, 'la mesure de la publicité (Google Ads)') + ' Vous pouvez modifier ces choix à tout moment.';
+      st.textContent = (active === true ? one(c, 'la mesure d’audience') + ' ' : 'La mesure d’audience n’est pas en service. ') + one(a, 'la mesure de la publicité (Google Ads, Meta)') + ' Vous pouvez modifier ces choix à tout moment.';
       bt.hidden = false;
       aud.checked = c === 'granted';
       if (adsSw) adsSw.checked = a === 'granted';

@@ -1724,7 +1724,7 @@ function statsProbe(){
 function statsOpen(view){
   function go(){window.VectisStats.open({csrf:function(){return adm.csrf},toast:toast,unauthorized:function(){adm.csrf=null;adm.signed=false;vEdit.hide();$('#adminKey').classList.remove('on');admSession()}},statsInfo,view)}
   if(window.VectisStats){go();return}
-  var sc=document.createElement('script');sc.src='/admin-stats.js?v=20261130b';sc.onload=go;
+  var sc=document.createElement('script');sc.src='/admin-stats.js?v=20261202';sc.onload=go;
   sc.onerror=function(){toast('Les statistiques n’ont pas pu être chargées. Rechargez la page.')};
   document.head.appendChild(sc);
 }
@@ -2145,7 +2145,8 @@ addProp(false);route();   /* domaines et galerie ne sont rendus qu'une fois le c
 })();
 </script>
 
-<script src="/stats-consent.js?v=20261130" defer></script>
+<script src="/stats-consent.js?v=20261202" defer></script>
 <script src="/stats-collect.js?v=20261123" defer></script>
 <script src="/vectis-ads.js?v=20261130" defer></script>
+<script src="/vectis-meta.js?v=20261202" defer></script>
 </body></html>
