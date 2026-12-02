@@ -28,6 +28,7 @@ const KEY_LABEL = 'google-ads-token-store';
 const CALLBACK_PATH = '/api/marketing/google/oauth/callback';
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING = 50;
+const GOOGLE_TIMEOUT_MS = 10 * 1000;   // every call to Google (code exchange, revocation) is abandoned after 10 s
 
 const START_LIMIT = { limit: 6, windowMs: 60 * 60 * 1000 };
 const CALLBACK_LIMIT = { limit: 20, windowMs: 60 * 60 * 1000 };
@@ -38,7 +39,7 @@ function deriveAdsKey(secret) {
   return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(secret), Buffer.alloc(0), Buffer.from('devis-vectis:' + KEY_LABEL), 32));
 }
 
-function registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now = Date.now, fetch: fetchImpl = globalThis.fetch }) {
+function registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now = Date.now, fetch: fetchImpl = globalThis.fetch, timeoutMs = GOOGLE_TIMEOUT_MS }) {
   const key = deriveAdsKey(config.sessionSecret);
   const pending = new Map();   // state -> { expiresAt, verifier }
 
@@ -65,14 +66,25 @@ function registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now
   const remove = () => db.prepare('DELETE FROM kv WHERE key = ?').run(KV_KEY);
 
   async function form(url, params) {
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(params).toString(),
-    });
-    let json = {};
-    try { json = await res.json(); } catch (_) { json = {}; }
-    return { ok: res.ok, json };
+    const ctl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
+    try {
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(params).toString(),
+        signal: ctl.signal,
+      });
+      let json = {};
+      try { json = await res.json(); } catch (_) { json = {}; }
+      return { ok: res.ok, json };
+    } catch (err) {
+      // Only a code is kept: the original error can carry the request (code, secret, token), so it is never logged or rethrown.
+      throw Object.assign(new Error('google_call_failed'), { code: timedOut ? 'google_timeout' : 'google_unreachable' });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const ipOf = (req) => auth.ipHash(req.ip);
@@ -193,4 +205,4 @@ function registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now
   return { configured, KV_KEY };
 }
 
-module.exports = { registerGoogleAdsOAuthRoutes, GOOGLE_ADS_KV_KEY: KV_KEY, GOOGLE_ADS_SCOPE: SCOPE, GOOGLE_ADS_CALLBACK_PATH: CALLBACK_PATH };
+module.exports = { registerGoogleAdsOAuthRoutes, GOOGLE_ADS_KV_KEY: KV_KEY, GOOGLE_ADS_TIMEOUT_MS: GOOGLE_TIMEOUT_MS, GOOGLE_ADS_SCOPE: SCOPE, GOOGLE_ADS_CALLBACK_PATH: CALLBACK_PATH };

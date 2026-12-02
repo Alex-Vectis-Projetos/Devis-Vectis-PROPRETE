@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { setup, testConfig, ADMIN } = require('./helpers');
 const sec = require('../src/security');
 const { AuthService } = require('../src/auth');
-const { registerGoogleAdsOAuthRoutes, GOOGLE_ADS_KV_KEY, GOOGLE_ADS_SCOPE, GOOGLE_ADS_CALLBACK_PATH } = require('../src/google-ads-oauth');
+const { registerGoogleAdsOAuthRoutes, GOOGLE_ADS_KV_KEY, GOOGLE_ADS_SCOPE, GOOGLE_ADS_CALLBACK_PATH, GOOGLE_ADS_TIMEOUT_MS } = require('../src/google-ads-oauth');
 
 const ORIGIN = 'https://devis.test';
 const RT = 'refresh-token-SECRET-1/abcdef';
@@ -22,13 +22,17 @@ const requireAdmin = async (req, reply) => {   // forme de requireAdmin : 401 sa
   req.admin = { email: ADMIN };
 };
 
-function boot({ cfg = {}, google = {} } = {}) {
+function boot({ cfg = {}, google = {}, timeoutMs } = {}) {
   const calls = [];
   const reply = { token: { ok: true, body: { access_token: 'at-1', refresh_token: RT, scope: GOOGLE_ADS_SCOPE } }, revoke: { ok: true, body: {} }, ...google };
   const fetch = async (url, init) => {
     if (reply.network) throw new Error('network');
+    calls.push({ url: String(url), signal: init && init.signal, hung: !!reply.hang });
+    if (reply.hang) {   // Google ne répond jamais : seule l'annulation (signal) termine l'appel, avec une erreur qui contient la requête (secrets)
+      return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted ' + String(init.body)), { name: 'AbortError' }))));
+    }
     const body = init && init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
-    calls.push({ url: String(url), body, method: init && init.method });
+    Object.assign(calls[calls.length - 1], { body, method: init && init.method });
     const r = String(url).includes('/revoke') ? reply.revoke : reply.token;
     return { ok: r.ok, status: r.ok ? 200 : 400, json: async () => r.body };
   };
@@ -42,7 +46,7 @@ function boot({ cfg = {}, google = {} } = {}) {
     get: (u, o, fn) => { routes['GET ' + u] = { opts: typeof o === 'function' ? {} : o, fn: fn || o }; },
     post: (u, o, fn) => { routes['POST ' + u] = { opts: typeof o === 'function' ? {} : o, fn: fn || o }; },
   };
-  registerGoogleAdsOAuthRoutes(app, { config: s.cfg, db: s.db, requireAdmin, auth, now, fetch });
+  registerGoogleAdsOAuthRoutes(app, { config: s.cfg, db: s.db, requireAdmin, auth, now, fetch, ...(timeoutMs ? { timeoutMs } : {}) });
   /** Runs a route like the server would: preHandler first (if any), then the handler. */
   async function call(method, url, { query = {}, cookie, csrf, body } = {}) {
     const route = routes[method + ' ' + url];
@@ -302,4 +306,56 @@ test('plafond : au-delà de 50 autorisations en attente → 429 « oauth_busy »
   assert.equal(full.body.error, 'oauth_busy');
   clock.t += 10 * 60 * 1000 + 1;
   assert.equal((await run()).status, 200, 'les states expirés libèrent la place');
+});
+
+test('délai : 10 s par défaut ; chaque appel à Google transporte un signal d’annulation', async () => {
+  assert.equal(GOOGLE_ADS_TIMEOUT_MS, 10000);
+  const b = boot();
+  await b.call('GET', CB, { query: { code: 'c', state: params((await b.start()).authorizationUrl).state } });
+  await b.call('POST', '/api/admin/marketing/google/disconnect', { ...b.admin, body: {} });
+  const outgoing = b.calls.filter((c) => c.url.startsWith('https://oauth2.googleapis.com/'));
+  assert.equal(outgoing.length, 2, 'échange + révocation');
+  for (const c of outgoing) assert.ok(c.signal && typeof c.signal.aborted === 'boolean', c.url + ' a un signal');
+});
+
+test('délai dépassé pendant l’échange du code → ?ads=error, rien d’enregistré, connexion précédente intacte, aucun secret dans le journal', async () => {
+  const b = boot({ timeoutMs: 40 });
+  await b.call('GET', CB, { query: { code: 'c0', state: params((await b.start()).authorizationUrl).state } });   // connexion existante
+  const before = b.row(GOOGLE_ADS_KV_KEY).value;
+  b.reply.hang = true;
+  const st = params((await b.start()).authorizationUrl).state;
+  const t0 = Date.now();
+  const r = await b.call('GET', CB, { query: { code: 'SECRET-AUTH-CODE', state: st } });
+  assert.ok(Date.now() - t0 < 2000, 'la requête est libérée après le délai');
+  assert.equal(r.location, '/?ads=error');
+  assert.equal(b.row(GOOGLE_ADS_KV_KEY).value, before, 'connexion précédente intacte');
+  assert.equal(b.row('google_gmail_tokens').value, GMAIL_SENTINEL);
+  assert.ok(b.calls.filter((c) => c.hung).every((c) => c.signal.aborted), 'l’appel est réellement annulé');
+  const ev = b.events();
+  assert.match(ev, /google_timeout/);
+  for (const secret of ['SECRET-AUTH-CODE', ADS_SECRET, RT, 'code_verifier']) assert.ok(!ev.includes(secret), 'journal sans secret : ' + secret);
+  assert.equal((await b.call('GET', CB, { query: { code: 'c', state: st } })).status, 400, 'state consommé');
+});
+
+test('délai dépassé pendant la révocation → la suppression locale a lieu, revoked:false, réponse rapide, Gmail intact', async () => {
+  const b = boot({ timeoutMs: 40 });
+  await b.call('GET', CB, { query: { code: 'c', state: params((await b.start()).authorizationUrl).state } });
+  b.reply.hang = true;
+  const t0 = Date.now();
+  const r = await b.call('POST', '/api/admin/marketing/google/disconnect', { ...b.admin, body: {} });
+  assert.ok(Date.now() - t0 < 2000);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, connected: false, revoked: false });
+  assert.equal(b.row(GOOGLE_ADS_KV_KEY), undefined);
+  assert.equal(b.row('google_gmail_tokens').value, GMAIL_SENTINEL);
+  assert.match(b.events(), /not_revoked/);
+  assert.ok(!b.events().includes(RT));
+});
+
+test('délai : un appel rapide n’est pas annulé (le minuteur est nettoyé)', async () => {
+  const b = boot({ timeoutMs: 40 });
+  await b.call('GET', CB, { query: { code: 'c', state: params((await b.start()).authorizationUrl).state } });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(b.row(GOOGLE_ADS_KV_KEY), 'connecté');
+  assert.ok(b.calls.every((c) => !c.signal || !c.signal.aborted), 'aucun signal annulé après coup');
 });
