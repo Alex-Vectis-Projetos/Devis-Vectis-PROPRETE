@@ -162,7 +162,7 @@ test('panneau Marketing & Publicité : la section Meta Ads est indépendante, s�
   assert.ok((await p.$$eval('#vst .vst-src.ok', (a) => a.filter((x) => /Données internes VECTIS/.test(x.textContent)).length)) >= 4);
   assert.ok(!/(confirmé|actif)s? par Meta\s*\d/i.test(txt));
   if (process.env.SHOTS_DIR) {
-    await p.evaluate(() => { const bar = document.getElementById('vcBar'); if (bar) bar.style.display = 'none'; document.querySelector('#vst .vst-sect').scrollIntoView({ block: 'start' }); });
+    await p.evaluate(() => { const bar = document.getElementById('vcBar'); if (bar) bar.style.display = 'none'; [...document.querySelectorAll('#vst .vst-sect')].find((e) => /^Meta Ads/.test(e.textContent)).scrollIntoView({ block: 'start' }); });
     await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.SHOTS_DIR, 'panel-meta-desktop.png') });
   }
   assert.deepEqual(errors, []);
@@ -174,7 +174,7 @@ test('section Meta sur mobile : pas de défilement horizontal ; consentement et 
   const w = await p.evaluate(() => { const c = document.querySelector('#vst .vst-card'); return [c.scrollWidth, c.clientWidth, document.documentElement.scrollWidth, document.documentElement.clientWidth]; });
   assert.ok(w[0] <= w[1] + 1 && w[2] <= w[3] + 1, JSON.stringify(w));
   if (process.env.SHOTS_DIR) {
-    await p.evaluate(() => { const bar = document.getElementById('vcBar'); if (bar) bar.style.display = 'none'; document.querySelector('#vst .vst-sect').scrollIntoView({ block: 'start' }); });
+    await p.evaluate(() => { const bar = document.getElementById('vcBar'); if (bar) bar.style.display = 'none'; [...document.querySelectorAll('#vst .vst-sect')].find((e) => /^Meta Ads/.test(e.textContent)).scrollIntoView({ block: 'start' }); });
     await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.SHOTS_DIR, 'panel-meta-mobile.png') });
   }
   assert.deepEqual(errors, []);
@@ -204,7 +204,7 @@ test('un seul panneau, deux sections : Google Ads puis Meta Ads apparaissent ens
   const r = await p.evaluate(() => {
     const body = document.querySelector('#vst .vst-body');
     const google = [...body.querySelectorAll('.vst-off')].find((e) => /Étiquette Google Ads AW-18603243487/.test(e.textContent));
-    const metaHead = [...body.querySelectorAll('.vst-sect')];
+    const metaHead = [...body.querySelectorAll('.vst-sect')].filter((e) => /^Meta Ads/.test(e.textContent));
     const googleKpi = [...body.querySelectorAll('.vst-kpi .l')].some((e) => e.textContent === 'Visiteurs du site');
     const metaKpi = [...body.querySelectorAll('.vst-kpi .l')].some((e) => e.textContent === 'Leads confirmés (devis envoyés)');
     const order = google && metaHead[0] ? !!(google.compareDocumentPosition(metaHead[0]) & Node.DOCUMENT_POSITION_FOLLOWING) : false;
@@ -218,7 +218,7 @@ test('un seul panneau, deux sections : Google Ads puis Meta Ads apparaissent ens
   // changer de période recharge les deux sections sans en perdre une
   await p.click('#vst .vst-chip:nth-child(2)');
   await p.waitForFunction(() => /Identifiant du Pixel/.test(document.querySelector('#vst .vst-body').textContent) && /Étiquette Google Ads/.test(document.querySelector('#vst .vst-body').textContent), null, { timeout: 8000 });
-  assert.equal(await p.$$eval('#vst .vst-sect', (a) => a.length), 1);
+  assert.equal(await p.$$eval('#vst .vst-sect', (a) => a.filter((e) => /^Meta Ads/.test(e.textContent)).length), 1);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
