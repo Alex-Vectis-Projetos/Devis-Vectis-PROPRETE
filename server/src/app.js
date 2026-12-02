@@ -11,6 +11,7 @@ const { registerStatsAdminRoutes } = require('./stats-admin');
 const { registerMarketingAdminRoutes } = require('./marketing-admin');
 const { registerMetaAdminRoutes } = require('./meta-admin');
 const { registerGoogleAdsOAuthRoutes } = require('./google-ads-oauth');
+const { registerAdsDataRoutes } = require('./ads-data');
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -307,7 +308,8 @@ async function buildApp({ config, db, mailer, keys, now = Date.now, logger = tru
   registerStatsAdminRoutes(app, { config, db, requireAdmin, now });   // admin-only, read-only
   registerMarketingAdminRoutes(app, { config, db, requireAdmin, now }); // admin-only, read-only (Marketing & Publicité)
   registerMetaAdminRoutes(app, { config, db, requireAdmin, now });      // admin-only, read-only (Meta Ads — Facebook & Instagram)
-  registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now });   // Google Ads OAuth (independent of Gmail)
+  const googleAds = registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now });   // Google Ads OAuth (independent of Gmail)
+  registerAdsDataRoutes(app, { config, requireAdmin, googleAds, now });   // real campaign data of Google Ads / Meta (read only)
 
   return { app, auth };
 }

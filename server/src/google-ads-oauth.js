@@ -87,6 +87,28 @@ function registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now
     }
   }
 
+  // Access token for the Google Ads API (Stage B). Memory only: never stored, never returned by a route. Renewed from the encrypted refresh token.
+  let access = null;           // { token, expiresAt }
+  let refreshing = null;
+  async function accessToken() {
+    if (access && access.expiresAt - now() > 60 * 1000) return access.token;
+    if (!configured() || sameAsGmail()) throw Object.assign(new Error('not_configured'), { code: 'not_configured' });
+    const t = readStored();
+    if (!t) throw Object.assign(new Error('not_connected'), { code: 'not_connected' });
+    if (!refreshing) {
+      refreshing = (async () => {
+        const r = await form(GOOGLE_TOKEN, { client_id: clientId(), client_secret: clientSecret(), refresh_token: t.refreshToken, grant_type: 'refresh_token' });
+        if (!r.ok || !r.json || !r.json.access_token) {
+          const expired = r.json && r.json.error === 'invalid_grant';
+          throw Object.assign(new Error(expired ? 'auth_expired' : 'auth_failed'), { code: expired ? 'auth_expired' : 'auth_failed' });
+        }
+        access = { token: r.json.access_token, expiresAt: now() + Number(r.json.expires_in || 3600) * 1000 };
+        return access.token;
+      })().finally(() => { refreshing = null; });
+    }
+    return refreshing;
+  }
+
   const ipOf = (req) => auth.ipHash(req.ip);
   const ev = (type, req, detail) => { try { auth.event(type, { ipHash: ipOf(req), detail: detail || null }); } catch (_) { /* audit must never break the flow */ } };
 
@@ -179,6 +201,7 @@ function registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now
       const scopes = String(r.json.scope || '').split(/\s+/);
       if (!scopes.includes(SCOPE)) throw Object.assign(new Error('scope'), { code: 'adwords_scope_missing' });
       if (typeof r.json.refresh_token !== 'string' || !r.json.refresh_token) throw Object.assign(new Error('rt'), { code: 'no_refresh_token' });
+      access = null;
       store({ refreshToken: r.json.refresh_token, scope: SCOPE, connectedAt: now(), connectedBy: entry.admin });
       ev('ads_connected', req);
       return reply.redirect('/?ads=connected');
@@ -198,11 +221,12 @@ function registerGoogleAdsOAuthRoutes(app, { config, db, requireAdmin, auth, now
       try { revoked = (await form(GOOGLE_REVOKE, { token: t.refreshToken })).ok; } catch (_) { revoked = false; }
     }
     remove();                                    // only the Google Ads record
+    access = null;
     ev('ads_disconnected', req, revoked ? 'revoked' : 'not_revoked');
     return { ok: true, connected: false, revoked };
   });
 
-  return { configured, KV_KEY };
+  return { configured, KV_KEY, accessToken, isConnected: () => !!readStored() };
 }
 
 module.exports = { registerGoogleAdsOAuthRoutes, GOOGLE_ADS_KV_KEY: KV_KEY, GOOGLE_ADS_TIMEOUT_MS: GOOGLE_TIMEOUT_MS, GOOGLE_ADS_SCOPE: SCOPE, GOOGLE_ADS_CALLBACK_PATH: CALLBACK_PATH };

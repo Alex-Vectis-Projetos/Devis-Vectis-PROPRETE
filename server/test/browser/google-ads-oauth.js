@@ -106,7 +106,7 @@ test('configuré, non connecté : état « API non connectée », bouton actif, 
     const first = body.querySelector('.vst-sect');
     return { heads, googleBefore: !!(google.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) };
   });
-  assert.deepEqual(order.heads, ['Connexion à l’API Google Ads', 'Meta Ads — Facebook & Instagram']);
+  assert.deepEqual(order.heads, ['Connexion à l’API Google Ads', 'Google Ads — données de la plateforme', 'Meta Ads — Facebook & Instagram', 'Meta Ads — données de la plateforme', 'Vue d’ensemble des plateformes']);
   assert.equal(order.googleBefore, true);
   const t = await adsBox(p);
   assert.match(t, /Client OAuth configuré\s*Oui/);

@@ -266,7 +266,7 @@ test('API admin Meta : une seule route GET derrière requireAdmin, sans cache, s
 
 test('panneau admin : la section Meta est ajoutée après le panneau Google (inchangé), demandée à part, textContent uniquement', () => {
   const t = read('admin-stats.js');
-  assert.match(t, /renderMarketing\(card, d\); renderAdsConnection\(card, S\.gads, S\.gadsErr\); renderMeta\(card, S\.meta, S\.metaErr\); return;/);
+  assert.match(t, /renderMarketing\(card, d\); renderAdsConnection\(card, S\.gads, S\.gadsErr\); renderGoogleAdsData\(card, S\.gdata, S\.gdErr\); renderMeta\(card, S\.meta, S\.metaErr\); renderMetaAdsData\(card, S\.mdata, S\.mdErr\); renderPlatforms\(card\); return;/);
   assert.equal((t.match(/renderMarketing\(card, d\);/g) || []).length, 1, 'un seul appel à renderMarketing : aucun bloc antérieur ne peut court-circuiter renderMeta');
   assert.equal((t.match(/renderMeta\(card, S\.meta, S\.metaErr\);/g) || []).length, 1);
   assert.equal((t.match(/if \(S\.view === 'marketing'\) \{ renderMarketing/g) || []).length, 1);

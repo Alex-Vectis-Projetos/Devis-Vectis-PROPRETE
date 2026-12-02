@@ -82,6 +82,8 @@
     '.vst-off{margin:0 0 14px;padding:10px 14px;border:1px solid var(--gold);border-radius:10px;color:var(--gold-hi);font-size:13px;line-height:1.5}',
     '.vst-empty{padding:18px 4px;color:var(--muted);font-size:13px}',
     '.vst-sect{margin:30px 0 0;padding-top:18px;border-top:1px solid var(--line);font-size:17px;font-weight:700;color:var(--gold-hi)}',
+    'p.vst-note{margin:6px 0 10px;font-size:12px;color:var(--muted)}',
+    '.vst-scroll{overflow-x:auto;margin-top:8px}.vst-ptbl{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}.vst-ptbl th,.vst-ptbl td{padding:6px 8px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}.vst-ptbl th:first-child,.vst-ptbl td:first-child{text-align:left;white-space:normal;min-width:130px}.vst-ptbl th{color:var(--muted);font-weight:600}.vst-ptbl td.na{color:var(--muted)}',
     '.vst-src{display:inline-block;margin-top:6px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);font-size:11px;color:var(--muted)}',
     '.vst-src.ok{border-color:#3a9d4d;color:#7fdc8e}',
     '.vst-kpi.na .v{color:var(--muted);font-size:16px;font-weight:600}',
@@ -339,7 +341,7 @@
     card.textContent = '';
     var d = S.data;
     if (!d) return;
-    if (S.view === 'marketing') { renderMarketing(card, d); renderAdsConnection(card, S.gads, S.gadsErr); renderMeta(card, S.meta, S.metaErr); return; }
+    if (S.view === 'marketing') { renderMarketing(card, d); renderAdsConnection(card, S.gads, S.gadsErr); renderGoogleAdsData(card, S.gdata, S.gdErr); renderMeta(card, S.meta, S.metaErr); renderMetaAdsData(card, S.mdata, S.mdErr); renderPlatforms(card); return; }
     var r = d.range;
 
     var sub = el('p', 'vst-sub', 'Du ' + fmtDay(r.from, true) + ' au ' + fmtDay(r.to, true) + ' (' + r.days + ' jour' + (r.days > 1 ? 's' : '') + ') · comparé au ' + fmtDay(d.previous.from) + ' – ' + fmtDay(d.previous.to) + ' · fuseau Europe/Paris');
@@ -625,6 +627,164 @@
     }).catch(function () { S.gadsErr = true; render(); });
   }
 
+  /* ----- Données réelles des plateformes (Google Ads API / API Marketing Meta). Origine toujours indiquée ; rien n'est estimé ni mélangé aux chiffres internes du site ----- */
+  var NA = 'Non disponible';
+  function money(v, cur) {
+    if (v === null || v === undefined) return NA;
+    if (!cur) return NF1.format(v) + ' (devise inconnue)';
+    try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: cur }).format(v); } catch (e) { return NF1.format(v) + ' ' + cur; }
+  }
+  function cnt(v, f) { return v === null || v === undefined ? NA : (f || NF).format(v); }
+  function pct(v) { return v === null || v === undefined ? NA : NF1.format(v) + ' %'; }
+  function pk(label, value, hint) { var b = kpi(label, value, undefined, hint); if (value === NA) b.className += ' na'; return b; }
+  function stamp(ts) { try { return new Date(ts).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'medium' }); } catch (e) { return ''; } }
+  function rangeQuery(refresh) {
+    var q = 'range=' + encodeURIComponent(S.range);
+    if (S.range === 'custom') q += '&from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to);
+    return refresh ? q + '&refresh=1' : q;
+  }
+  function platformHead(card, title, d, srcText) {
+    card.appendChild(el('h2', 'vst-sect', title));
+    var s = el('span', 'vst-src ok', srcText); card.appendChild(s);
+  }
+  // Retourne true si les chiffres peuvent être affichés ; sinon écrit l'état exact (jamais de chiffres inventés).
+  function platformState(card, d, err, loadingText) {
+    if (!d) { card.appendChild(el('p', 'vst-off', err ? 'Impossible de charger ces données pour le moment. Le reste du panneau n’est pas affecté.' : loadingText)); return false; }
+    if (d.state === 'ok') return true;
+    var p = el('p', 'vst-off', (d.state === 'error' ? 'Erreur : ' : 'État : ') + (d.message || 'Données indisponibles.') + ' Aucun chiffre n’est affiché tant que la plateforme ne répond pas.');
+    p.setAttribute('role', d.state === 'error' ? 'alert' : 'status');
+    card.appendChild(p);
+    if (d.missing && d.missing.length) {
+      var ul = el('ul', 'vst-nm');
+      d.missing.forEach(function (m) { var li = el('li'); li.appendChild(el('b', null, 'Manquant')); li.appendChild(el('span', null, m)); ul.appendChild(li); });
+      card.appendChild(ul);
+    }
+    return false;
+  }
+  function refreshBtn(card, fn) {
+    var b = el('button', 'vst-chip', 'Actualiser'); b.type = 'button';
+    b.onclick = function () { b.disabled = true; fn(true); };
+    var row = el('div', 'vst-custom'); row.appendChild(b); card.appendChild(row);
+  }
+  function table(cols, rows) {
+    var w = el('div', 'vst-scroll'); var t = el('table', 'vst-ptbl'); var h = el('tr');
+    cols.forEach(function (c) { h.appendChild(el('th', null, c)); });
+    var th = el('thead'); th.appendChild(h); t.appendChild(th);
+    var tb = el('tbody');
+    rows.forEach(function (r) { var tr = el('tr'); r.forEach(function (v) { var td = el('td', v === NA ? 'na' : null, v); tr.appendChild(td); }); tb.appendChild(tr); });
+    t.appendChild(tb); w.appendChild(t); return w;
+  }
+  function renderGoogleAdsData(card, d, err) {
+    platformHead(card, 'Google Ads — données de la plateforme', d, 'Source : API Google Ads (pas les statistiques internes du site)');
+    if (!platformState(card, d, err, 'Chargement des données Google Ads…')) return;
+    var cur = d.account.currency, t = d.totals;
+    card.appendChild(el('p', 'vst-off', 'Compte ' + (d.account.name || d.account.id) + ' (' + d.account.id + ') · du ' + fmtDay(d.range.from, true) + ' au ' + fmtDay(d.range.to, true) + ' · mis à jour le ' + stamp(d.fetchedAt) + (d.cached ? ' (copie de moins de 5 minutes)' : '') + '.'));
+    var k = el('div', 'vst-grid vst-kpis');
+    [['Investissement', money(t.spend, cur)], ['Impressions', cnt(t.impressions)], ['Clics', cnt(t.clicks)], ['CPC moyen', money(t.cpc, cur)], ['CPM', money(t.cpm, cur)],
+      ['CTR', t.ctr === null ? NA : pct(t.ctr * 100)], ['Conversions', cnt(t.conversions, NF1)], ['Coût par conversion', money(t.costPerConversion, cur)], ['Campagnes actives', cnt(d.activeCampaigns)]
+    ].forEach(function (a) { k.appendChild(pk(a[0], a[1], 'API Google Ads')); });
+    card.appendChild(k);
+    var b = box('Campagnes', 'Triées par investissement. Les ratios sont recalculés à partir des totaux ; « Non disponible » quand le dénominateur est nul.');
+    if (!d.campaigns.length) b.appendChild(el('p', 'vst-empty', 'Aucune campagne avec des données sur cette période.'));
+    else b.appendChild(table(['Campagne', 'Statut', 'Invest.', 'Impr.', 'Clics', 'CPC', 'Conv.', 'Coût/conv.'], d.campaigns.map(function (c) {
+      return [c.name, c.status, money(c.spend, cur), cnt(c.impressions), cnt(c.clicks), money(c.cpc, cur), cnt(c.conversions, NF1), money(c.costPerConversion, cur)];
+    })));
+    card.appendChild(b);
+    refreshBtn(card, loadGoogleAds);
+  }
+  function renderMetaAdsData(card, d, err) {
+    platformHead(card, 'Meta Ads — données de la plateforme', d, 'Source : API Marketing Meta (pas le Pixel, pas les statistiques internes)');
+    if (!platformState(card, d, err, 'Chargement des données Meta Ads…')) {
+      if (d && d.accounts && d.accounts.length) {
+        var bx = box('Comptes publicitaires accessibles avec ce jeton', 'Reportez l’identifiant choisi dans META_ADS_ACCOUNT_ID (serveur).');
+        bx.appendChild(table(['Compte', 'Identifiant', 'Devise', 'Statut'], d.accounts.map(function (a) { return [a.name || '—', a.id, a.currency || '—', a.status]; })));
+        card.appendChild(bx);
+      }
+      return;
+    }
+    var cur = d.account.currency, t = d.totals;
+    card.appendChild(el('p', 'vst-off', 'Compte ' + (d.account.name || d.account.id) + ' (act_' + d.account.id + ') · fuseau du compte ' + (d.account.timeZone || '—') + ' · du ' + fmtDay(d.range.from, true) + ' au ' + fmtDay(d.range.to, true) + ' · mis à jour le ' + stamp(d.fetchedAt) + (d.cached ? ' (copie de moins de 5 minutes)' : '') + '.'));
+    var k = el('div', 'vst-grid vst-kpis');
+    [['Investissement', money(t.spend, cur)], ['Impressions', cnt(t.impressions)], ['Portée', cnt(t.reach)], ['Clics', cnt(t.clicks)], ['CPC', money(t.cpc, cur)], ['CPM', money(t.cpm, cur)],
+      ['CTR', pct(t.ctr)], ['Fréquence', cnt(t.frequency, NF1)], ['Résultats (leads)', cnt(t.results)], ['Campagnes actives', cnt(d.activeCampaigns)]
+    ].forEach(function (a) { k.appendChild(pk(a[0], a[1], 'API Marketing Meta')); });
+    card.appendChild(k);
+    card.appendChild(el('p', 'vst-note', d.resultsDefinition));
+    var lv = el('div', 'vst-custom'); lv.setAttribute('role', 'group'); lv.setAttribute('aria-label', 'Niveau');
+    [['campaign', 'Campagnes'], ['adset', 'Ensembles de publicités'], ['ad', 'Publicités']].forEach(function (a) {
+      var c = el('button', 'vst-chip', a[1]); c.type = 'button'; c.setAttribute('aria-pressed', a[0] === d.level ? 'true' : 'false');
+      c.onclick = function () { S.mlevel = a[0]; S.mdata = null; render(); loadMetaAds(false); };
+      lv.appendChild(c);
+    });
+    card.appendChild(lv);
+    var b = box(d.level === 'campaign' ? 'Campagnes' : d.level === 'adset' ? 'Ensembles de publicités' : 'Publicités', 'Valeurs fournies par Meta pour la période.');
+    if (!d.rows.length) b.appendChild(el('p', 'vst-empty', 'Aucune donnée sur cette période pour ce niveau.'));
+    else b.appendChild(table([d.level === 'campaign' ? 'Campagne' : d.level === 'adset' ? 'Ensemble' : 'Publicité', 'Invest.', 'Impr.', 'Portée', 'Clics', 'CPC', 'CPM', 'CTR', 'Leads'], d.rows.map(function (r) {
+      return [(r.name || '—') + (d.level !== 'campaign' && r.campaign ? ' · ' + r.campaign : ''), money(r.spend, cur), cnt(r.impressions), cnt(r.reach), cnt(r.clicks), money(r.cpc, cur), money(r.cpm, cur), pct(r.ctr), cnt(r.results)];
+    })));
+    card.appendChild(b);
+    if (t.otherActions && t.otherActions.length) {
+      var oa = box('Autres actions enregistrées par Meta', 'Fournies telles quelles ; ce ne sont pas des devis envoyés.');
+      oa.appendChild(table(['Type d’action', 'Nombre'], t.otherActions.map(function (a) { return [a.type, cnt(a.value)]; })));
+      card.appendChild(oa);
+    }
+    refreshBtn(card, function (r) { loadMetaAds(r); });
+  }
+  function renderPlatforms(card) {
+    card.appendChild(el('h2', 'vst-sect', 'Vue d’ensemble des plateformes'));
+    card.appendChild(el('span', 'vst-src ok', 'Source : API Google Ads + API Marketing Meta uniquement'));
+    card.appendChild(el('p', 'vst-note', 'Ces chiffres viennent des plateformes. Les visites et devis du site (données VECTIS) restent dans les sections ci-dessus et ne sont jamais ajoutés à ceux-ci.'));
+    var g = S.gdata, m = S.mdata;
+    var gOk = !!(g && g.state === 'ok'), mOk = !!(m && m.state === 'ok');
+    if (!g || !m) { card.appendChild(el('p', 'vst-off', (S.gdErr || S.mdErr) ? 'Une des plateformes n’a pas pu être chargée.' : 'Chargement de la vue d’ensemble…')); if (!g && !m) return; }
+    if (!gOk && !mOk) { card.appendChild(el('p', 'vst-off', 'Aucune plateforme n’est connectée : aucune donnée à comparer. Google Ads : ' + (g ? g.message : '—') + ' Meta Ads : ' + (m ? m.message : '—'))); return; }
+    var gc = gOk ? g.account.currency : null, mc = mOk ? m.account.currency : null;
+    var gs = gOk ? g.totals.spend : null, ms = mOk ? m.totals.spend : null;
+    var total;
+    if (gOk && mOk) total = (gc && gc === mc) ? money(gs + ms, gc) : 'Devises différentes : pas de total (Google ' + money(gs, gc) + ' · Meta ' + money(ms, mc) + ')';
+    else total = money(gOk ? gs : ms, gOk ? gc : mc) + ' (' + (gOk ? 'Google Ads' : 'Meta Ads') + ' seulement : l’autre plateforme n’est pas disponible)';
+    var k = el('div', 'vst-grid vst-kpis');
+    k.appendChild(pk('Investissement total Google + Meta', total, 'Somme des deux API'));
+    var upd = Math.max(gOk ? g.fetchedAt : 0, mOk ? m.fetchedAt : 0);
+    k.appendChild(pk('Dernière mise à jour des données', stamp(upd), 'Heure de Paris'));
+    var r = (gOk ? g : m).range;
+    k.appendChild(pk('Période', fmtDay(r.from) + ' – ' + fmtDay(r.to), r.days + ' jour' + (r.days > 1 ? 's' : '')));
+    card.appendChild(k);
+    var gt = gOk ? g.totals : null, mt = mOk ? m.totals : null;
+    var mcpr = mt && mt.results > 0 ? mt.spend / mt.results : null;
+    var rows = [
+      ['Investissement', gt ? money(gt.spend, gc) : NA, mt ? money(mt.spend, mc) : NA],
+      ['Impressions', gt ? cnt(gt.impressions) : NA, mt ? cnt(mt.impressions) : NA],
+      ['Portée', NA, mt ? cnt(mt.reach) : NA],
+      ['Clics', gt ? cnt(gt.clicks) : NA, mt ? cnt(mt.clicks) : NA],
+      ['CPC', gt ? money(gt.cpc, gc) : NA, mt ? money(mt.cpc, mc) : NA],
+      ['CPM', gt ? money(gt.cpm, gc) : NA, mt ? money(mt.cpm, mc) : NA],
+      ['CTR', gt ? (gt.ctr === null ? NA : pct(gt.ctr * 100)) : NA, mt ? pct(mt.ctr) : NA],
+      ['Conversions (Google) / Résultats leads (Meta)', gt ? cnt(gt.conversions, NF1) : NA, mt ? cnt(mt.results) : NA],
+      ['Coût par conversion / par lead', gt ? money(gt.costPerConversion, gc) : NA, mt ? money(mcpr === null ? null : Math.round(mcpr * 100) / 100, mc) : NA],
+      ['Campagnes actives', gt ? cnt(g.activeCampaigns) : NA, mt ? cnt(m.activeCampaigns) : NA]
+    ];
+    var b = box('Comparaison entre plateformes', 'Les définitions diffèrent : « conversions » Google = actions de conversion configurées dans Google Ads ; « résultats » Meta = leads enregistrés par Meta. La portée n’est pas fournie par Google Ads à ce niveau.');
+    b.appendChild(table(['Indicateur', 'Google Ads', 'Meta Ads'], rows));
+    card.appendChild(b);
+  }
+  function loadGoogleAds(refresh) {
+    var view = S.view;
+    return request('GET', '/api/admin/marketing/google/ads?' + rangeQuery(refresh)).then(function (j) {
+      if (S.view !== view) return;
+      if (j && j.ok) { S.gdata = j; S.gdErr = false; } else S.gdErr = true;
+      render();
+    }).catch(function () { S.gdErr = true; render(); });
+  }
+  function loadMetaAds(refresh) {
+    var view = S.view;
+    return request('GET', '/api/admin/marketing/meta/ads?' + rangeQuery(refresh) + '&level=' + encodeURIComponent(S.mlevel || 'campaign')).then(function (j) {
+      if (S.view !== view) return;
+      if (j && j.ok) { S.mdata = j; S.mdErr = false; } else S.mdErr = true;
+      render();
+    }).catch(function () { S.mdErr = true; render(); });
+  }
+
   function load() {
     var q = 'range=' + encodeURIComponent(S.range);
     if (S.range === 'custom') q += '&from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to);
@@ -635,11 +795,13 @@
       if (j.status_code === 401) { S.ctx.unauthorized(); close(); return; }
       if (!j.ok) { message(j.message || 'Statistiques indisponibles.', true, load); return; }
       S.data = j;
-      S.meta = null; S.metaErr = false; S.gads = null; S.gadsErr = false;
+      S.meta = null; S.metaErr = false; S.gads = null; S.gadsErr = false; S.gdata = null; S.gdErr = false; S.mdata = null; S.mdErr = false;
       render();
       if (S.view === 'marketing') {
         var view = S.view;
         loadAds();
+        loadGoogleAds(false);
+        loadMetaAds(false);
         request('GET', '/api/admin/marketing/meta?' + q).then(function (m) {
           if (S.view !== view) return;
           if (m && m.ok) S.meta = m; else S.metaErr = true;

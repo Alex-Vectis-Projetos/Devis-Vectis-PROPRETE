@@ -204,7 +204,7 @@ test('un seul panneau, deux sections : Google Ads puis Meta Ads apparaissent ens
   const r = await p.evaluate(() => {
     const body = document.querySelector('#vst .vst-body');
     const google = [...body.querySelectorAll('.vst-off')].find((e) => /Étiquette Google Ads AW-18603243487/.test(e.textContent));
-    const metaHead = [...body.querySelectorAll('.vst-sect')].filter((e) => /^Meta Ads/.test(e.textContent));
+    const metaHead = [...body.querySelectorAll('.vst-sect')].filter((e) => /^Meta Ads — Facebook/.test(e.textContent));
     const googleKpi = [...body.querySelectorAll('.vst-kpi .l')].some((e) => e.textContent === 'Visiteurs du site');
     const metaKpi = [...body.querySelectorAll('.vst-kpi .l')].some((e) => e.textContent === 'Leads confirmés (devis envoyés)');
     const order = google && metaHead[0] ? !!(google.compareDocumentPosition(metaHead[0]) & Node.DOCUMENT_POSITION_FOLLOWING) : false;
@@ -218,7 +218,7 @@ test('un seul panneau, deux sections : Google Ads puis Meta Ads apparaissent ens
   // changer de période recharge les deux sections sans en perdre une
   await p.click('#vst .vst-chip:nth-child(2)');
   await p.waitForFunction(() => /Identifiant du Pixel/.test(document.querySelector('#vst .vst-body').textContent) && /Étiquette Google Ads/.test(document.querySelector('#vst .vst-body').textContent), null, { timeout: 8000 });
-  assert.equal(await p.$$eval('#vst .vst-sect', (a) => a.filter((e) => /^Meta Ads/.test(e.textContent)).length), 1);
+  assert.equal(await p.$$eval('#vst .vst-sect', (a) => a.filter((e) => /^Meta Ads — Facebook/.test(e.textContent)).length), 1);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

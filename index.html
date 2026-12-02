@@ -1724,7 +1724,7 @@ function statsProbe(){
 function statsOpen(view){
   function go(){window.VectisStats.open({csrf:function(){return adm.csrf},toast:toast,unauthorized:function(){adm.csrf=null;adm.signed=false;vEdit.hide();$('#adminKey').classList.remove('on');admSession()}},statsInfo,view)}
   if(window.VectisStats){go();return}
-  var sc=document.createElement('script');sc.src='/admin-stats.js?v=20261203';sc.onload=go;
+  var sc=document.createElement('script');sc.src='/admin-stats.js?v=20261204';sc.onload=go;
   sc.onerror=function(){toast('Les statistiques n’ont pas pu être chargées. Rechargez la page.')};
   document.head.appendChild(sc);
 }

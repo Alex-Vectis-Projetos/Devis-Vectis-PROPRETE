@@ -46,7 +46,7 @@ function boot({ cfg = {}, google = {}, timeoutMs } = {}) {
     get: (u, o, fn) => { routes['GET ' + u] = { opts: typeof o === 'function' ? {} : o, fn: fn || o }; },
     post: (u, o, fn) => { routes['POST ' + u] = { opts: typeof o === 'function' ? {} : o, fn: fn || o }; },
   };
-  registerGoogleAdsOAuthRoutes(app, { config: s.cfg, db: s.db, requireAdmin, auth, now, fetch, ...(timeoutMs ? { timeoutMs } : {}) });
+  const api = registerGoogleAdsOAuthRoutes(app, { config: s.cfg, db: s.db, requireAdmin, auth, now, fetch, ...(timeoutMs ? { timeoutMs } : {}) });
   /** Runs a route like the server would: preHandler first (if any), then the handler. */
   async function call(method, url, { query = {}, cookie, csrf, body } = {}) {
     const route = routes[method + ' ' + url];
@@ -68,7 +68,7 @@ function boot({ cfg = {}, google = {}, timeoutMs } = {}) {
   const start = async () => (await call('POST', '/api/admin/marketing/google/connect/start', { ...admin, body: {} })).body;
   const row = (k) => s.db.prepare('SELECT value FROM kv WHERE key = ?').get(k);
   const events = () => JSON.stringify(s.db.prepare('SELECT * FROM auth_events').all());
-  return { s, auth, call, calls, clock, routes, admin, start, row, events, reply };
+  return { s, auth, api, call, calls, clock, routes, admin, start, row, events, reply };
 }
 const CB = GOOGLE_ADS_CALLBACK_PATH;
 const params = (u) => Object.fromEntries(new URL(u).searchParams);
@@ -358,4 +358,42 @@ test('délai : un appel rapide n’est pas annulé (le minuteur est nettoyé)', 
   await new Promise((r) => setTimeout(r, 120));
   assert.ok(b.row(GOOGLE_ADS_KV_KEY), 'connecté');
   assert.ok(b.calls.every((c) => !c.signal || !c.signal.aborted), 'aucun signal annulé après coup');
+});
+
+test('accessToken (étape B) : renouvelé depuis le jeton chiffré, gardé en mémoire seulement, jamais écrit ni renvoyé par une route', async () => {
+  const b = boot();
+  await assert.rejects(b.api.accessToken(), { code: 'not_connected' });
+  assert.equal(b.api.isConnected(), false);
+  await b.call('GET', CB, { query: { code: 'c', state: params((await b.start()).authorizationUrl).state } });
+  assert.equal(b.api.isConnected(), true);
+  b.reply.token = { ok: true, body: { access_token: 'AT-REFRESHED', expires_in: 3600 } };
+  const n0 = b.calls.length;
+  assert.equal(await b.api.accessToken(), 'AT-REFRESHED');
+  const ex = b.calls[n0];
+  assert.equal(ex.body.grant_type, 'refresh_token');
+  assert.equal(ex.body.refresh_token, RT);
+  assert.equal(ex.body.client_secret, ADS_SECRET);
+  assert.ok(ex.signal, 'avec délai');
+  assert.equal(await b.api.accessToken(), 'AT-REFRESHED');
+  assert.equal(b.calls.length, n0 + 1, 'jeton d’accès en cache (mémoire)');
+  assert.ok(!b.row(GOOGLE_ADS_KV_KEY).value.includes('AT-REFRESHED'), 'jamais stocké');
+  assert.ok(!JSON.stringify((await b.call('GET', '/api/admin/marketing/google/status', b.admin)).body).includes('AT-REFRESHED'));
+  b.clock.t += 3600 * 1000;   // expiré → renouvelé
+  assert.equal(await b.api.accessToken(), 'AT-REFRESHED');
+  assert.equal(b.calls.length, n0 + 2);
+  await b.call('POST', '/api/admin/marketing/google/disconnect', { ...b.admin, body: {} });
+  await assert.rejects(b.api.accessToken(), { code: 'not_connected' }, 'après déconnexion, plus de jeton');
+});
+
+test('accessToken : invalid_grant → auth_expired (reconnexion nécessaire) ; autre refus → auth_failed ; jeton conservé', async () => {
+  for (const [body, code] of [[{ error: 'invalid_grant' }, 'auth_expired'], [{ error: 'server_error' }, 'auth_failed']]) {
+    const b = boot();
+    await b.call('GET', CB, { query: { code: 'c', state: params((await b.start()).authorizationUrl).state } });
+    b.reply.token = { ok: false, body };
+    await assert.rejects(b.api.accessToken(), { code });
+    assert.ok(b.row(GOOGLE_ADS_KV_KEY), 'le jeton d’actualisation n’est pas supprimé automatiquement');
+    assert.ok(!b.events().includes(RT));
+  }
+  const un = boot({ cfg: { googleAdsClientId: '', googleAdsClientSecret: '' } });
+  await assert.rejects(un.api.accessToken(), { code: 'not_configured' });
 });

@@ -48,7 +48,14 @@ test('uploads: no route serves or lists the quote photos (only finalize reads th
 test('photo destinations: only Google (Gmail API) outside the server; recipient is VECTIS, never the requester', () => {
   const hosts = new Set();
   for (const f of fs.readdirSync(srcDir).filter((n) => n.endsWith('.js'))) for (const m of src(f).matchAll(/https?:\/\/([a-zA-Z0-9.-]+)/g)) hosts.add(m[1]);
-  assert.deepEqual([...hosts].sort(), ['accounts.google.com', 'devis.mrprop.fr', 'gmail.googleapis.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com', 'www.googleapis.com']);
+  // googleads.googleapis.com et graph.facebook.com : LECTURE des données de campagne (ads-data.js) ; ils ne reçoivent ni photos, ni devis, ni données de visiteurs.
+  assert.deepEqual([...hosts].sort(), ['accounts.google.com', 'devis.mrprop.fr', 'gmail.googleapis.com', 'googleads.googleapis.com', 'graph.facebook.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com', 'www.googleapis.com']);
+  for (const f of fs.readdirSync(srcDir).filter((n) => n.endsWith('.js'))) {
+    const t = src(f);
+    if (/googleads\.googleapis\.com|graph\.facebook\.com/.test(t)) assert.equal(f, 'ads-data.js', 'seul ads-data.js parle aux API publicitaires');
+  }
+  const ads = src('ads-data.js');
+  assert.ok(!/quote|photo|contact|req\.body|readFile|createReadStream/i.test(ads.replace(/\/\*[\s\S]*?\*\//, '').replace(/\/\/.*$/gm, '')), 'ads-data.js n’envoie ni devis, ni photos, ni données de contact');
   const mailer = src('mailer.js');
   assert.match(mailer, /gmail\.googleapis\.com\/gmail\/v1\/users\/me\/messages\/send/);
   assert.match(src('quotes.js'), /to: config\.quoteRecipient/);
