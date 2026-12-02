@@ -1,8 +1,8 @@
-/* CONSENTEMENT — VECTIS : mesure d'audience (interne, sans cookie) et mesure de la publicité (Google Ads, étiquette de Google).
+/* CONSENTEMENT — VECTIS : mesure d'audience (interne, sans cookie) et mesure de la publicité (Google Ads et Meta Pixel).
    Rôle unique : savoir si le visiteur a accepté ou refusé chacune de ces deux catégories facultatives, et lui permettre de choisir ou de changer d'avis.
-   Stockage : deux clés du stockage local, « vectis_stats_consent » (audience) et « vectis_ads_consent » (publicité) = { v, c: "granted" | "denied", t: horodatage },
+   Stockage : deux clés du stockage local, « vectis_stats_consent » (audience) et « vectis_ads_consent » (publicité) = { v, c: "granted" | "denied", t: horodatage [, p: portée de l'accord publicitaire : ['google','meta']] },
    écrites uniquement lorsque le visiteur clique sur Accepter, Refuser ou Confirmer. Elles ne contiennent aucune autre donnée, ne sont jamais envoyées au serveur et expirent après 6 mois.
-   Sans choix pour la publicité, l'état est « pas de consentement » : l'étiquette Google n'est ni chargée ni appelée (voir vectis-ads.js).
+   Sans choix pour la publicité, l'état est « pas de consentement » : les étiquettes Google et Meta ne sont ni chargées ni appelées (voir vectis-ads.js et vectis-meta.js ; Meta exige en plus la portée « meta » : un accord donné avant sa mention ne vaut pas pour Meta).
    Les signaux « Ne pas me suivre » (DNT) et GPC l'emportent sur tout : état « refusé », aucun bandeau.
    Ne fait aucune requête réseau. N'appelle aucune fonction du site. Toute erreur est avalée. */
 (function () {
@@ -74,7 +74,7 @@
     function adsSet(c) {
       if (c !== 'granted' && c !== 'denied') return;
       adsMem = c;
-      try { window.localStorage.setItem(ADS_KEY, JSON.stringify({ v: 1, c: c, t: Date.now() })); } catch (e) { /* le choix vaut pour cette page */ }
+      try { window.localStorage.setItem(ADS_KEY, JSON.stringify(c === 'granted' ? { v: 1, c: c, t: Date.now(), p: ['google', 'meta'] } : { v: 1, c: c, t: Date.now() })); } catch (e) { /* le choix vaut pour cette page */ }
       adsNotify();
     }
     function adsOnChange(f) { if (typeof f === 'function') adsSubs.push(f); }
@@ -118,7 +118,7 @@
         // — Niveau 1
         main.appendChild(mk('h2', 'vc-t', 'Cookies, mesure d’audience et publicité')).id = 'vcT';
         var tx = mk('p', 'vc-tx');
-        tx.appendChild(document.createTextNode('Avec votre accord, VECTIS mesure sa fréquentation (statistiques pseudonymisées, sans nom ni e-mail) et mesure l’efficacité de ses annonces Google Ads (l’étiquette de Google peut alors déposer des cookies sur votre appareil). Rien n’est mesuré ni déposé avant votre choix. '));
+        tx.appendChild(document.createTextNode('Avec votre accord, VECTIS mesure sa fréquentation (statistiques pseudonymisées, sans nom ni e-mail) et mesure l’efficacité de ses annonces Google Ads et Meta (Facebook, Instagram) (les étiquettes de Google et de Meta peuvent alors déposer des cookies sur votre appareil). Rien n’est mesuré ni déposé avant votre choix. '));
         tx.appendChild(link('Politique de cookies')); tx.appendChild(document.createTextNode('.'));
         main.appendChild(tx);
         var ac = mk('div', 'vc-ac');
@@ -142,10 +142,10 @@
         d2.appendChild(link('En savoir plus')); d2.appendChild(document.createTextNode('.'));
         c2.appendChild(d2);
         var c3 = mk('div', 'vc-cat'), r3 = mk('div', 'vc-row');
-        var lab3 = mk('label', '', 'Mesure de la publicité (Google Ads)'); lab3.setAttribute('for', 'vcAds');
+        var lab3 = mk('label', '', 'Mesure de la publicité (Google Ads, Meta)'); lab3.setAttribute('for', 'vcAds');
         var sw3 = mk('input', 'vc-sw'); sw3.type = 'checkbox'; sw3.id = 'vcAds'; sw3.setAttribute('role', 'switch'); sw3.checked = false;
         r3.appendChild(lab3); r3.appendChild(sw3); c3.appendChild(r3);
-        var d3 = mk('p', 'vc-d', 'Permet à Google (Google Ireland Limited) de savoir qu’une demande de devis fait suite à l’une de nos annonces, afin de mesurer leur efficacité. Des cookies de Google peuvent être déposés sur votre appareil. Désactivée par défaut. ');
+        var d3 = mk('p', 'vc-d', 'Permet à Google (Google Ireland Limited) et à Meta (Meta Platforms Ireland Limited : Facebook, Instagram) de savoir qu’une demande de devis fait suite à l’une de nos annonces, afin de mesurer leur efficacité. Des cookies de Google et de Meta peuvent être déposés sur votre appareil. Désactivée par défaut. ');
         d3.appendChild(link('En savoir plus')); d3.appendChild(document.createTextNode('.'));
         c3.appendChild(d3);
         custom.appendChild(c1); custom.appendChild(c2); custom.appendChild(c3);

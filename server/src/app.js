@@ -9,6 +9,7 @@ const { registerEstimateRoutes } = require('./estimate');
 const { registerStatsRoutes } = require('./stats');
 const { registerStatsAdminRoutes } = require('./stats-admin');
 const { registerMarketingAdminRoutes } = require('./marketing-admin');
+const { registerMetaAdminRoutes } = require('./meta-admin');
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -304,6 +305,7 @@ async function buildApp({ config, db, mailer, keys, now = Date.now, logger = tru
   registerStatsRoutes(app, { config, db, auth, now });   // no-op (returns null) unless STATS_ENABLED
   registerStatsAdminRoutes(app, { config, db, requireAdmin, now });   // admin-only, read-only
   registerMarketingAdminRoutes(app, { config, db, requireAdmin, now }); // admin-only, read-only (Marketing & Publicité)
+  registerMetaAdminRoutes(app, { config, db, requireAdmin, now });      // admin-only, read-only (Meta Ads — Facebook & Instagram)
 
   return { app, auth };
 }

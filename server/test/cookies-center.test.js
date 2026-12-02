@@ -19,7 +19,8 @@ test('public site writes no cookie; the only browser storage is the visitor\'s o
   assert.ok(!/document\.cookie|sessionStorage|indexedDB/.test(c));
   assert.equal((c.match(/setItem\(/g) || []).length, 2, 'deux écritures seulement : le choix d’audience et le choix de publicité');
   assert.match(c, /setItem\(KEY, JSON\.stringify\(\{ v: 1, c: c, t: Date\.now\(\) \}\)\)/);
-  assert.match(c, /setItem\(ADS_KEY, JSON\.stringify\(\{ v: 1, c: c, t: Date\.now\(\) \}\)\)/);
+  // l'accord publicitaire porte sa portée (Google + Meta) ; un refus n'écrit que { v, c, t }
+  assert.match(c, /setItem\(ADS_KEY, JSON\.stringify\(c === 'granted' \? \{ v: 1, c: c, t: Date\.now\(\), p: \['google', 'meta'\] \} : \{ v: 1, c: c, t: Date\.now\(\) \}\)\)/);
   assert.match(c, /var KEY = 'vectis_stats_consent'/);
   assert.match(c, /var ADS_KEY = 'vectis_ads_consent'/);
   assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon/.test(c), 'le module de consentement ne fait aucune requête réseau');

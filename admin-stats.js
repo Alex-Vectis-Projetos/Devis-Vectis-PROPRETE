@@ -81,6 +81,7 @@
     '.vst-foot{margin:18px 0 0;font-size:12px;color:var(--muted)}',
     '.vst-off{margin:0 0 14px;padding:10px 14px;border:1px solid var(--gold);border-radius:10px;color:var(--gold-hi);font-size:13px;line-height:1.5}',
     '.vst-empty{padding:18px 4px;color:var(--muted);font-size:13px}',
+    '.vst-sect{margin:30px 0 0;padding-top:18px;border-top:1px solid var(--line);font-size:17px;font-weight:700;color:var(--gold-hi)}',
     '.vst-src{display:inline-block;margin-top:6px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);font-size:11px;color:var(--muted)}',
     '.vst-src.ok{border-color:#3a9d4d;color:#7fdc8e}',
     '.vst-kpi.na .v{color:var(--muted);font-size:16px;font-weight:600}',
@@ -338,7 +339,7 @@
     card.textContent = '';
     var d = S.data;
     if (!d) return;
-    if (S.view === 'marketing') { renderMarketing(card, d); return; }
+    if (S.view === 'marketing') { renderMarketing(card, d); renderMeta(card, S.meta, S.metaErr); return; }
     var r = d.range;
 
     var sub = el('p', 'vst-sub', 'Du ' + fmtDay(r.from, true) + ' au ' + fmtDay(r.to, true) + ' (' + r.days + ' jour' + (r.days > 1 ? 's' : '') + ') · comparé au ' + fmtDay(d.previous.from) + ' – ' + fmtDay(d.previous.to) + ' · fuseau Europe/Paris');
@@ -480,6 +481,71 @@
     card.appendChild(el('p', 'vst-foot', 'Couverture : ' + d.coverage.daysWithData + ' jour(s) avec données sur ' + d.coverage.daysInRange + '.'));
   }
 
+  /* ----- Meta Ads — Facebook & Instagram : section indépendante du panneau Google ; trois faits jamais mélangés :
+         code installé / événement déclenché (ce navigateur) / événement confirmé par Meta (non disponible) ----- */
+  var META_SRC = { vectis: 'Données internes VECTIS', browser: 'Ce navigateur (diagnostic)', meta: 'Confirmation Meta : Gestionnaire d’événements', meta_api: 'API Marketing de Meta à connecter' };
+  var META_CONSENT = {
+    granted: 'Accordé (Google Ads et Meta) : le Pixel peut se charger',
+    granted_without_meta: 'Accordé avant la mention de Meta : le Pixel reste éteint tant que le choix n’est pas refait',
+    denied: 'Refusé : aucun appel à Meta',
+    none: 'Aucun choix : le Pixel n’est pas chargé',
+    blocked: 'Signal DNT/GPC du navigateur : le Pixel n’est pas chargé',
+    unavailable: 'Module de consentement absent : le Pixel n’est pas chargé'
+  };
+  var META_SCRIPT = { none: 'Non chargé (en attente du consentement)', pending: 'Demandé, en attente de réponse', loaded: 'Chargé depuis Meta', error: 'Bloqué (règle CSP du serveur ou bloqueur de publicités)' };
+  function metaRow(ul, label, text) { var li = el('li'); li.appendChild(el('b', null, label)); li.appendChild(el('span', null, text)); ul.appendChild(li); }
+  function renderMeta(card, m, err) {
+    card.appendChild(el('h2', 'vst-sect', 'Meta Ads — Facebook & Instagram'));
+    if (!m) {
+      card.appendChild(el('p', 'vst-off', err ? 'Impossible de charger la section Meta Ads pour le moment. Le panneau Google Ads ci-dessus n’est pas affecté.' : 'Chargement de Meta Ads…'));
+      return;
+    }
+    var vm = window.VectisMeta, st = vm && vm.state ? vm.state() : null;
+    var msg = el('p', 'vst-off', 'Pixel Meta ' + m.pixel.id + ' : chargé uniquement après le consentement du visiteur à la mesure de la publicité, avec la mention Meta. Trois choses sont distinguées : le code installé dans la page, les événements déclenchés dans un navigateur et les événements confirmés par Meta. Seul Meta peut confirmer la réception : rien n’est présenté comme confirmé ici.');
+    msg.setAttribute('role', 'status');
+    card.appendChild(msg);
+
+    var g1 = el('div', 'vst-grid vst-even');
+    var b1 = box('Installation du Pixel', 'Lecture du navigateur actuel : ce n’est pas une confirmation de Meta.');
+    var ul = el('ul', 'vst-nm');
+    metaRow(ul, 'Identifiant du Pixel', m.pixel.id);
+    metaRow(ul, 'Code installé', st ? 'Oui : le script vectis-meta.js est présent dans cette page (il ne charge Meta qu’après consentement).' : 'Non : vectis-meta.js n’est pas présent dans cette page.');
+    metaRow(ul, 'Consentement (ce navigateur)', st ? (META_CONSENT[st.consent] || st.consent) : 'Inconnu');
+    metaRow(ul, 'Script de Meta (ce navigateur)', st ? (META_SCRIPT[st.script] || st.script) : '—');
+    var names = st && st.events.length ? st.events.map(function (e) { return e.event; }).join(', ') : '';
+    metaRow(ul, 'Événements déclenchés (ce navigateur, depuis l’ouverture de cette page)', names || 'Aucun');
+    metaRow(ul, 'Événements confirmés par Meta', 'Non disponible : à vérifier dans le Gestionnaire d’événements Meta (« Tester les événements »).');
+    b1.appendChild(ul);
+    g1.appendChild(b1);
+    var b2 = box('Événements du Pixel', 'Aucune donnée personnelle n’est transmise à Meta ; la configuration automatique du Pixel est désactivée.');
+    var ul2 = el('ul', 'vst-nm');
+    m.pixel.events.forEach(function (e) { metaRow(ul2, e.name, e.when); });
+    b2.appendChild(ul2);
+    g1.appendChild(b2);
+    card.appendChild(g1);
+
+    var i = m.internal;
+    var k = el('div', 'vst-grid vst-kpis');
+    var kp = [
+      [ 'Pages vues (sessions VECTIS)', NF.format(i.sessions), i.deltas.sessions, undefined ],
+      [ 'Visualisations du formulaire (sessions)', NF.format(i.formOpens), undefined, 'Ouverture de la demande de devis' ],
+      [ 'Leads confirmés (devis envoyés)', NF.format(i.leads), i.deltas.quotes, 'Confirmés par le serveur VECTIS' ],
+      [ 'Taux de conversion', i.conversion.rate == null ? '—' : NF1.format(i.conversion.rate) + ' %', undefined, i.conversion.definition + ' (' + NF.format(i.conversion.numerator) + ' ÷ ' + NF.format(i.conversion.denominator) + ')' ]
+    ];
+    kp.forEach(function (x) { var b = kpi(x[0], x[1], x[2], x[3]); b.appendChild(el('span', 'vst-src ok', META_SRC.vectis)); k.appendChild(b); });
+    m.notAvailable.forEach(function (x) { var b = kpi(x.label, 'Non disponible', undefined, x.reason); b.className += ' na'; b.appendChild(el('span', 'vst-src', META_SRC[x.source] || x.source)); k.appendChild(b); });
+    card.appendChild(k);
+    card.appendChild(el('p', 'vst-note', 'Les chiffres « VECTIS » viennent de la mesure d’audience interne et du serveur de devis : ils ne sont pas ce que Meta a reçu (Meta ne compte que les visiteurs ayant accepté la publicité avec la mention Meta). Aucune donnée estimée n’est affichée.'));
+
+    var g3 = el('div', 'vst-grid vst-even');
+    var b5 = box('Pour confirmer et aller plus loin', 'Lecture seule. Les identifiants restent côté serveur, jamais dans le navigateur.');
+    var ul3 = el('ul', 'vst-nm');
+    m.prerequisites.forEach(function (p) { metaRow(ul3, p.label, p.where); });
+    b5.appendChild(ul3);
+    g3.appendChild(b5);
+    card.appendChild(g3);
+  }
+
   function message(text, isErr, retry) {
     var card = S.root.querySelector('.vst-body');
     card.textContent = '';
@@ -498,7 +564,16 @@
       if (j.status_code === 401) { S.ctx.unauthorized(); close(); return; }
       if (!j.ok) { message(j.message || 'Statistiques indisponibles.', true, load); return; }
       S.data = j;
+      S.meta = null; S.metaErr = false;
       render();
+      if (S.view === 'marketing') {
+        var view = S.view;
+        request('GET', '/api/admin/marketing/meta?' + q).then(function (m) {
+          if (S.view !== view) return;
+          if (m && m.ok) S.meta = m; else S.metaErr = true;
+          render();
+        }).catch(function () { S.metaErr = true; render(); });
+      }
     }).catch(function () { S.busy = false; message('Impossible de joindre le serveur.', true, load); });
   }
 
