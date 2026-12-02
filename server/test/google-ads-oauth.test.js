@@ -25,6 +25,7 @@ async function boot({ cfg = {}, google = {} } = {}) {
   const calls = [];
   const reply = { token: { ok: true, body: { access_token: 'at-1', refresh_token: RT, scope: 'https://www.googleapis.com/auth/adwords', expires_in: 3600 } }, revoke: { ok: true, body: {} }, ...google };
   globalThis.fetch = async (url, init) => {
+    if (reply.network) throw new Error('network');
     const body = init && init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
     calls.push({ url: String(url), body, method: init && init.method });
     const r = String(url).includes('/revoke') ? reply.revoke : reply.token;
@@ -46,7 +47,7 @@ async function boot({ cfg = {}, google = {} } = {}) {
     return { cookie: `${ck.name}=${ck.value}`, csrf: res.json().csrfToken };
   };
   const close = async () => { globalThis.fetch = real; await app.close(); };
-  return { s, app, call, login, calls, clock, close };
+  return { s, app, call, login, calls, clock, reply, close };
 }
 const startUrl = async (b, a) => (await b.call('POST', '/api/admin/marketing/google/connect/start', {}, { cookie: a.cookie, 'x-csrf-token': a.csrf })).json();
 const paramsOf = (u) => Object.fromEntries(new URL(u).searchParams);
@@ -229,10 +230,8 @@ test('déconnexion : révoque chez Google, supprime uniquement la clé Google Ad
     assert.equal((await b.call('GET', '/api/admin/marketing/google/status', undefined, { cookie: a.cookie })).json().connected, false);
     // la révocation en échec n’empêche pas la suppression locale
     await b.call('GET', CB + '?code=c&state=' + paramsOf((await startUrl(b, a)).authorizationUrl).state);
-    const down = globalThis.fetch;
-    globalThis.fetch = async () => { throw new Error('network'); };
+    b.reply.network = true;   // le faux Google lit ce drapeau à chaque appel (le module a capturé fetch à l’enregistrement)
     const r2 = await b.call('POST', '/api/admin/marketing/google/disconnect', {}, { cookie: a.cookie, 'x-csrf-token': a.csrf });
-    globalThis.fetch = down;
     assert.equal(r2.statusCode, 200);
     assert.equal(r2.json().revoked, false);
     assert.equal(row(b, 'google_ads_tokens'), undefined);
