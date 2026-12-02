@@ -34,3 +34,52 @@ Sauvegarde préalable du vhost (`/var/backups/devis-vectis/`). Retour arrière :
 ## Tests
 `cd server && npm test` ; navigateur : `node --test test/browser/marketing-ads.js test/browser/stats-collect.js test/browser/stats-dashboard.js`.
 Vérification en production : Tag Assistant / onglet Réseau (aucune requête Google sans consentement ; une conversion après un devis de test), puis Google Ads → Conversions.
+
+---
+
+## Google Ads — connexion OAuth à l'API (Étape A)
+
+Connexion OAuth du panneau **Marketing & Publicité** à l'API Google Ads. Elle est **indépendante de Gmail** : autre client OAuth, autre portée, autre stockage chiffré. Cette étape **ne lit aucune donnée publicitaire** ; elle obtient et conserve l'autorisation (jeton d'actualisation) pour les étapes suivantes.
+
+## Variables d'environnement (VPS : `/etc/devis-vectis/api.env`, jamais dans Git ni dans le navigateur)
+
+| Variable | Rôle |
+|---|---|
+| `GOOGLE_ADS_CLIENT_ID` | Identifiant du client OAuth **Google Ads** (différent de `GOOGLE_CLIENT_ID` de Gmail) |
+| `GOOGLE_ADS_CLIENT_SECRET` | Secret de ce client |
+
+Sans ces deux variables la fonction reste inactive : aucune route n'appelle Google. Si l'identifiant est identique à celui de Gmail, la connexion est refusée.
+Après modification : `bash /opt/devis-vectis/deploy/post-deploy.sh` (recrée uniquement le conteneur `devis-vectis-api`).
+
+## Google Cloud (client « Google Ads » distinct de « Devis VECTIS Gmail »)
+
+1. Activer **Google Ads API** dans le projet.
+2. Écran de consentement : ajouter la portée `https://www.googleapis.com/auth/adwords` et, en mode « Test », ajouter comme utilisateur de test le compte qui a accès au compte Google Ads. En mode « Test », le jeton expire après 7 jours : passer l'application en « Production » pour une connexion durable.
+3. Identifiants → client OAuth « Application Web » :
+   - Origines JavaScript autorisées : laisser vide.
+   - **URI de redirection autorisé : `https://devis.mrprop.fr/api/marketing/google/oauth/callback`** (exactement).
+
+## Routes
+
+| Route | Accès |
+|---|---|
+| `POST /api/admin/marketing/google/connect/start` | administrateur + CSRF + Origin ; renvoie l'URL d'autorisation |
+| `GET /api/marketing/google/oauth/callback` | autorisée par `state` à usage unique (10 min) + PKCE S256 |
+| `GET /api/admin/marketing/google/status` | administrateur ; indicateurs seulement |
+| `POST /api/admin/marketing/google/disconnect` | administrateur + CSRF ; supprime uniquement l'enregistrement Google Ads |
+
+Le jeton d'actualisation est stocké chiffré (AES-256-GCM) dans la table `kv`, clé `google_ads_tokens`, avec une clé dérivée distincte. Aucun jeton d'accès n'est stocké, aucune migration n'est nécessaire.
+
+## Connexion
+
+1. Ouvrir Marketing & Publicité → « Connexion à l'API Google Ads » → **Connecter Google Ads**.
+2. Choisir le compte Google ayant accès à Google Ads, accepter.
+3. Retour sur le site ; rouvrir le panneau : état « Connectée ». Aucun secret n'est affiché.
+
+## Retour arrière
+
+Bouton **Déconnecter** (révoque le jeton chez Google puis supprime la clé `google_ads_tokens`), ou revert du PR. Gmail n'est jamais touché.
+
+## Suite (non incluse)
+
+Étape B : lecture des données (nécessite Developer Token Google Ads, Customer ID, et Login Customer ID si compte gestionnaire).

@@ -48,6 +48,9 @@ function loadConfig(env = process.env) {
     cookieName: cookieSecure ? '__Host-vectis_admin' : 'vectis_admin',
     googleClientId: env.GOOGLE_CLIENT_ID || '',
     googleClientSecret: env.GOOGLE_CLIENT_SECRET || '',
+    // Google Ads API (OAuth) — own client, independent of Gmail. Empty = feature dormant.
+    googleAdsClientId: env.GOOGLE_ADS_CLIENT_ID || '',
+    googleAdsClientSecret: env.GOOGLE_ADS_CLIENT_SECRET || '',
     // Required to authorize the sending mailbox while none is connected. Empty = bootstrap disabled.
     mailSetupToken: env.MAIL_SETUP_TOKEN || '',
     trustProxy: env.TRUST_PROXY || '127.0.0.1',

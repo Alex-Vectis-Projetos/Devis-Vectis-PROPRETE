@@ -339,7 +339,7 @@
     card.textContent = '';
     var d = S.data;
     if (!d) return;
-    if (S.view === 'marketing') { renderMarketing(card, d); renderMeta(card, S.meta, S.metaErr); return; }
+    if (S.view === 'marketing') { renderMarketing(card, d); renderAdsConnection(card, S.gads, S.gadsErr); renderMeta(card, S.meta, S.metaErr); return; }
     var r = d.range;
 
     var sub = el('p', 'vst-sub', 'Du ' + fmtDay(r.from, true) + ' au ' + fmtDay(r.to, true) + ' (' + r.days + ' jour' + (r.days > 1 ? 's' : '') + ') · comparé au ' + fmtDay(d.previous.from) + ' – ' + fmtDay(d.previous.to) + ' · fuseau Europe/Paris');
@@ -554,6 +554,77 @@
     card.appendChild(m);
   }
 
+  /* ----- Google Ads : connexion OAuth (Étape A) — indépendante de Gmail ; aucun secret ni jeton n'arrive jamais dans le navigateur ----- */
+  function adsNotice() {
+    var n = null;
+    try {
+      var u = new URL(window.location.href), v = u.searchParams.get('ads');
+      if (v === 'connected' || v === 'error') {
+        n = v;
+        u.searchParams.delete('ads');
+        window.history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+      }
+    } catch (e) { /* ignoré */ }
+    return n;
+  }
+  function renderAdsConnection(card, g, err) {
+    card.appendChild(el('h2', 'vst-sect', 'Connexion à l’API Google Ads'));
+    var info = el('p', 'vst-off', 'Autorisation OAuth distincte de celle de Gmail : client, jeton et stockage chiffré indépendants. Cette étape ne lit encore aucune donnée publicitaire (impressions, clics, coûts : étape suivante).');
+    card.appendChild(info);
+    if (S.adsNotice) {
+      var ok = S.adsNotice === 'connected';
+      var nt = el('p', 'vst-off', ok ? 'Connexion Google Ads autorisée avec succès.' : 'La connexion Google Ads n’a pas abouti. Aucun jeton n’a été enregistré ; vous pouvez réessayer.');
+      nt.setAttribute('role', 'status');
+      card.appendChild(nt);
+    }
+    if (!g) { card.appendChild(el('p', 'vst-off', err ? 'Impossible de charger l’état de la connexion Google Ads. Le reste du panneau n’est pas affecté.' : 'Chargement de la connexion Google Ads…')); return; }
+    var b = box('État de la connexion', 'Lecture du serveur : seuls des indicateurs sont affichés, jamais un identifiant secret ni un jeton.');
+    var ul = el('ul', 'vst-nm');
+    var conf = g.sameClientAsGmail ? 'Non : le client OAuth Google Ads doit être différent de celui de Gmail.' : g.configured ? 'Oui : client OAuth Google Ads présent sur le serveur.' : 'Non : GOOGLE_ADS_CLIENT_ID / GOOGLE_ADS_CLIENT_SECRET absents du serveur.';
+    metaRow(ul, 'Client OAuth configuré', conf);
+    metaRow(ul, 'Connexion', g.connected ? 'Connectée' + (g.connectedAt ? ' le ' + new Date(g.connectedAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : '') : 'API non connectée');
+    metaRow(ul, 'Autorisation demandée', 'Google Ads (lecture et gestion des comptes publicitaires), uniquement.');
+    metaRow(ul, 'URI de redirection à déclarer dans Google Cloud', g.redirectUri);
+    b.appendChild(ul);
+    var row = el('div', 'vst-custom');
+    var busy = false;
+    var main = el('button', 'vst-chip', g.connected ? 'Reconnecter' : 'Connecter Google Ads'); main.type = 'button';
+    main.disabled = !g.configured;
+    main.onclick = function () {
+      if (busy) return; busy = true; main.disabled = true;
+      request('POST', '/api/admin/marketing/google/connect/start', {}).then(function (j) {
+        if (j.status_code === 401) { S.ctx.unauthorized(); close(); return; }
+        if (j.ok && typeof j.authorizationUrl === 'string' && j.authorizationUrl.indexOf('https://accounts.google.com/') === 0) { window.location.assign(j.authorizationUrl); return; }
+        busy = false; main.disabled = false;
+        S.ctx.toast(j.message || 'Connexion Google Ads indisponible.');
+      }).catch(function () { busy = false; main.disabled = false; S.ctx.toast('Impossible de joindre le serveur.'); });
+    };
+    row.appendChild(main);
+    if (g.connected) {
+      var off = el('button', 'vst-chip', 'Déconnecter'); off.type = 'button';
+      var armed = false;
+      off.onclick = function () {
+        if (!armed) { armed = true; off.textContent = 'Confirmer la déconnexion'; return; }
+        off.disabled = true;
+        request('POST', '/api/admin/marketing/google/disconnect', {}).then(function (j) {
+          if (j.status_code === 401) { S.ctx.unauthorized(); close(); return; }
+          S.adsNotice = null; S.gads = null; S.gadsErr = false; render(); loadAds();
+        }).catch(function () { off.disabled = false; S.ctx.toast('Impossible de joindre le serveur.'); });
+      };
+      row.appendChild(off);
+    }
+    b.appendChild(row);
+    card.appendChild(b);
+  }
+  function loadAds() {
+    var view = S.view;
+    request('GET', '/api/admin/marketing/google/status').then(function (g) {
+      if (S.view !== view) return;
+      if (g && g.ok) S.gads = g; else S.gadsErr = true;
+      render();
+    }).catch(function () { S.gadsErr = true; render(); });
+  }
+
   function load() {
     var q = 'range=' + encodeURIComponent(S.range);
     if (S.range === 'custom') q += '&from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to);
@@ -564,10 +635,11 @@
       if (j.status_code === 401) { S.ctx.unauthorized(); close(); return; }
       if (!j.ok) { message(j.message || 'Statistiques indisponibles.', true, load); return; }
       S.data = j;
-      S.meta = null; S.metaErr = false;
+      S.meta = null; S.metaErr = false; S.gads = null; S.gadsErr = false;
       render();
       if (S.view === 'marketing') {
         var view = S.view;
+        loadAds();
         request('GET', '/api/admin/marketing/meta?' + q).then(function (m) {
           if (S.view !== view) return;
           if (m && m.ok) S.meta = m; else S.metaErr = true;
@@ -634,6 +706,7 @@
     if (S.view !== v) { S.view = v; S.data = null; }
     S.ctx = ctx;
     S.opener = document.activeElement;
+    if (v === 'marketing') S.adsNotice = adsNotice();
     if (!S.root) build();
     var today = info && info.today;
     if (today && !S.from) { S.to = today; S.from = today; S.t.value = today; S.f.value = today; S.t.max = today; S.f.max = today; }
