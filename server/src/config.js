@@ -51,6 +51,15 @@ function loadConfig(env = process.env) {
     // Google Ads API (OAuth) — own client, independent of Gmail. Empty = feature dormant.
     googleAdsClientId: env.GOOGLE_ADS_CLIENT_ID || '',
     googleAdsClientSecret: env.GOOGLE_ADS_CLIENT_SECRET || '',
+    // Google Ads API data (Stage B). All optional: without them the panel says exactly what is missing.
+    googleAdsDeveloperToken: env.GOOGLE_ADS_DEVELOPER_TOKEN || '',
+    googleAdsCustomerId: String(env.GOOGLE_ADS_CUSTOMER_ID || '').replace(/\D/g, ''),
+    googleAdsLoginCustomerId: String(env.GOOGLE_ADS_LOGIN_CUSTOMER_ID || '').replace(/\D/g, ''),
+    googleAdsApiVersion: /^v\d{1,2}$/.test(String(env.GOOGLE_ADS_API_VERSION || '')) ? String(env.GOOGLE_ADS_API_VERSION) : 'v25',
+    // Meta Marketing API (Stage C, read only: ads_read). Token of a System User, never a Graph Explorer token.
+    metaAdsAccessToken: env.META_ADS_ACCESS_TOKEN || '',
+    metaAdsAccountId: String(env.META_ADS_ACCOUNT_ID || '').replace(/^act_/i, '').replace(/\D/g, ''),
+    metaGraphVersion: /^v\d{1,2}\.\d$/.test(String(env.META_GRAPH_VERSION || '')) ? String(env.META_GRAPH_VERSION) : 'v25.0',
     // Required to authorize the sending mailbox while none is connected. Empty = bootstrap disabled.
     mailSetupToken: env.MAIL_SETUP_TOKEN || '',
     trustProxy: env.TRUST_PROXY || '127.0.0.1',

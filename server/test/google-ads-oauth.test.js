@@ -266,5 +266,5 @@ test('panneau : aucun secret ni jeton dans admin-stats.js, l’URL de Google est
   assert.equal((t.match(/renderAdsConnection\(card, S\.gads, S\.gadsErr\);/g) || []).length, 1);
   assert.equal((t.match(/connect\/start/g) || []).length, 1);
   const idx = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
-  assert.equal((idx.match(/\/admin-stats\.js\?v=20261203/g) || []).length, 1);
+  assert.equal((idx.match(/\/admin-stats\.js\?v=20261204/g) || []).length, 1);
 });

@@ -83,3 +83,31 @@ Bouton **Déconnecter** (révoque le jeton chez Google puis supprime la clé `go
 ## Suite (non incluse)
 
 Étape B : lecture des données (nécessite Developer Token Google Ads, Customer ID, et Login Customer ID si compte gestionnaire).
+
+---
+
+## Données réelles des plateformes (Google Ads API + API Marketing Meta)
+
+Le panneau **Marketing & Publicité** lit, en lecture seule, les chiffres de campagne chez les plateformes : sections « Google Ads — données de la plateforme », « Meta Ads — données de la plateforme » et « Vue d'ensemble des plateformes ». Ces chiffres ne sont **jamais** mélangés aux données internes du site (visites, devis). Rien n'est estimé : un indicateur absent affiche « Non disponible », une plateforme en erreur n'affiche aucun chiffre.
+
+### Variables d'environnement (`/etc/devis-vectis/api.env`, puis `bash /opt/devis-vectis/deploy/post-deploy.sh`)
+
+| Variable | Obligatoire | Rôle |
+|---|---|---|
+| `GOOGLE_ADS_DEVELOPER_TOKEN` | oui (Google) | Jeton de développeur du compte gestionnaire (MCC) : niveau d'accès **Basic** requis pour un compte réel (le niveau « test » ne lit pas les vrais comptes) |
+| `GOOGLE_ADS_CUSTOMER_ID` | oui (Google) | Identifiant du compte Google Ads à 10 chiffres (pas `AW-…`) |
+| `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | si accès via un MCC | Identifiant du compte gestionnaire (10 chiffres) |
+| `GOOGLE_ADS_API_VERSION` | non | Défaut `v25` (version prise en charge jusqu'en août 2027) |
+| `META_ADS_ACCESS_TOKEN` | oui (Meta) | Jeton d'**utilisateur système** avec la permission `ads_read` (jamais un jeton du Graph Explorer : il est temporaire) |
+| `META_ADS_ACCOUNT_ID` | oui (Meta) | Identifiant du compte publicitaire (`act_123…` ou `123…`). S'il manque, le panneau liste les comptes accessibles avec le jeton |
+| `META_GRAPH_VERSION` | non | Défaut `v25.0` |
+
+Les valeurs ne sont jamais renvoyées par une route, ni écrites dans les journaux, ni présentes dans le navigateur. La connexion OAuth de Google Ads (section précédente) reste indépendante de Gmail.
+
+### Jeton Meta de production
+Meta Business → Paramètres → Utilisateurs → **Utilisateurs système** → créer un utilisateur système, lui attribuer le compte publicitaire (accès en lecture), puis « Générer un jeton » pour l'application avec la permission `ads_read`. Ce jeton ne dépend pas d'une session personnelle. Une erreur « jeton expiré ou invalide » dans le panneau signifie qu'il faut en générer un nouveau.
+
+### Comportement
+- Chaque appel aux plateformes est abandonné après 10 s ; réponses gardées 5 min en mémoire (bouton « Actualiser » possible après 20 s) pour ménager les quotas.
+- Google : requêtes GAQL (`googleAds:search`) ; CPC, CPM, CTR et coût par conversion sont recalculés à partir des totaux. Meta : `act_<id>/insights` aux niveaux campagne, ensemble de publicités et publicité ; « Résultats » = actions `lead` enregistrées par Meta.
+- Aucune table, aucune migration : rien n'est stocké.
