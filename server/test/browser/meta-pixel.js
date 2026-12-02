@@ -195,3 +195,30 @@ test('section Meta sur mobile : pas de défilement horizontal ; consentement et 
   assert.match(t2, /Événements confirmés par MetaNon disponible/);
   await ctx2.close();
 });
+
+test('un seul panneau, deux sections : Google Ads puis Meta Ads apparaissent ensemble dans « Marketing & Publicité », une seule fois chacune', async () => {
+  const { ctx, p, errors } = await openAdmin({ width: 1280, height: 900 });
+  assert.equal(await p.$$eval('#vst', (a) => a.length), 1, 'un seul panneau');
+  assert.equal(await p.textContent('#vst-t span'), 'Marketing & Publicité');
+  assert.equal(await p.$$eval('#vst .vst-body', (a) => a.length), 1);
+  const r = await p.evaluate(() => {
+    const body = document.querySelector('#vst .vst-body');
+    const google = [...body.querySelectorAll('.vst-off')].find((e) => /Étiquette Google Ads AW-18603243487/.test(e.textContent));
+    const metaHead = [...body.querySelectorAll('.vst-sect')];
+    const googleKpi = [...body.querySelectorAll('.vst-kpi .l')].some((e) => e.textContent === 'Visiteurs du site');
+    const metaKpi = [...body.querySelectorAll('.vst-kpi .l')].some((e) => e.textContent === 'Leads confirmés (devis envoyés)');
+    const order = google && metaHead[0] ? !!(google.compareDocumentPosition(metaHead[0]) & Node.DOCUMENT_POSITION_FOLLOWING) : false;
+    return { google: !!google, metaHeads: metaHead.length, metaText: metaHead[0] && metaHead[0].textContent, googleKpi, metaKpi, order, inBody: !!(metaHead[0] && body.contains(metaHead[0])) };
+  });
+  assert.equal(r.google, true, 'section Google Ads présente');
+  assert.equal(r.metaHeads, 1, 'section Meta Ads présente, une seule fois');
+  assert.equal(r.metaText, 'Meta Ads — Facebook & Instagram');
+  assert.equal(r.googleKpi && r.metaKpi, true, 'indicateurs des deux sections');
+  assert.equal(r.order && r.inBody, true, 'Meta vient après Google, dans le même panneau');
+  // changer de période recharge les deux sections sans en perdre une
+  await p.click('#vst .vst-chip:nth-child(2)');
+  await p.waitForFunction(() => /Identifiant du Pixel/.test(document.querySelector('#vst .vst-body').textContent) && /Étiquette Google Ads/.test(document.querySelector('#vst .vst-body').textContent), null, { timeout: 8000 });
+  assert.equal(await p.$$eval('#vst .vst-sect', (a) => a.length), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
