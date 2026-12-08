@@ -2,7 +2,10 @@
 # REENVIO CONTROLADO DE ORCAMENTOS PENDENTES — VECTIS
 #
 #   bash deploy/reenvio-orcamentos.sh                    SIMULACAO (padrao): nao envia nada, nao escreve nada
-#   bash deploy/reenvio-orcamentos.sh --enviar <REF>     reenvia UM orcamento (REF = 8 primeiros caracteres do id)
+#   bash deploy/reenvio-orcamentos.sh --enviar <REF> [--destinatario <e-mail>]
+#                                                        reenvia UM orcamento (REF = 8 primeiros caracteres do id).
+#   O destinatario EFETIVO da API (QUOTE_RECIPIENT valido, senao o padrao do codigo) e mostrado na simulacao. Se
+#   QUOTE_RECIPIENT nao estiver definido e valido no ambiente, o envio exige --destinatario <e-mail efetivo exato>.
 #
 # Garantias:
 #  * Nunca escreve no SQLite (banco aberto em modo somente leitura) e nunca altera fotos/arquivos.
@@ -13,12 +16,14 @@
 #  * Um orcamento por execucao. Pedidos 'sent' nunca sao reenviados. O pedido 7553024A e excluido (fotos ausentes).
 set -u
 C=devis-vectis-api
-MODE=simular; REF=""
+MODE=simular; REF=""; DEST=""
 
 case "${1-}" in
   "" | --simular) [ $# -le 1 ] || { echo "Uso: $0 [--simular] | --enviar <REF de 8 caracteres>"; exit 2; } ;;
   --enviar)
-    [ $# -eq 2 ] || { echo "Uso: $0 --enviar <REF de 8 caracteres>  (um unico orcamento por execucao)"; exit 2; }
+    USO="Uso: $0 --enviar <REF de 8 caracteres> [--destinatario <e-mail>]  (um unico orcamento por execucao)"
+    { [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = "--destinatario" ] && [ -n "$4" ]; }; } || { echo "$USO"; exit 2; }
+    DEST="${4-}"
     REF="$(printf '%s' "$2" | tr 'a-f' 'A-F')"
     [[ "$REF" =~ ^[0-9A-F]{8}$ ]] || { echo "REF invalida: informe exatamente 8 caracteres hexadecimais (a referencia parcial listada na simulacao)."; exit 2; }
     [ "$REF" != "7553024A" ] || { echo "RECUSADO: o orcamento 7553024A esta excluido (fotografias ausentes, em investigacao)."; exit 3; }
@@ -26,7 +31,7 @@ case "${1-}" in
   *) echo "Uso: $0 [--simular] | --enviar <REF de 8 caracteres>"; exit 2 ;;
 esac
 
-docker exec -i -w /app -e MODE="$MODE" -e REF="$REF" "$C" node - <<'JS'
+docker exec -i -w /app -e MODE="$MODE" -e REF="$REF" -e DEST="$DEST" "$C" node - <<'JS'
 'use strict';
 const Database = require('better-sqlite3');
 const crypto = require('node:crypto');
@@ -37,6 +42,13 @@ const env = process.env;
 const MODE = env.MODE === 'enviar' ? 'enviar' : 'simular';
 const REF = String(env.REF || '').toUpperCase();
 const EXCLUDED = new Set(['7553024A']);
+// Destinatario efetivo: MESMA regra de server/src/config.js (QUOTE_RECIPIENT_DEFAULT + regex de validacao).
+const RECIPIENT_DEFAULT = 'vectis.adm@gmail.com';
+const RECIPIENT_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/;
+const rawRecipient = String(env.QUOTE_RECIPIENT || '').trim();
+const recipientExplicit = RECIPIENT_RE.test(rawRecipient);   // configurado E valido no ambiente
+const effectiveRecipient = recipientExplicit ? rawRecipient.toLowerCase() : RECIPIENT_DEFAULT;   // o que a API usa de fato
+const DEST = String(env.DEST || '');
 const SAFE_CODES = new Set(['mail_not_connected','mail_authorization_revoked','token_refresh_failed','mail_not_configured','photo_file_missing','send_error','mail_unavailable','mail_failed','photos_missing','busy','forbidden','not_found','rate_limited','invalid_grant','wrong_account','no_refresh_token','gmail_send_scope_missing','google_api_error']);
 const okCode = (c) => SAFE_CODES.has(c) || /^gmail_send_failed_\d{3}$/.test(c);
 const clsCode = (v) => (v == null || v === '' ? '-' : okCode(String(v)) ? String(v) : '[OUTRO_ERRO]');
@@ -97,7 +109,8 @@ async function mailStatus() {
   out('=== Reenvio controlado de orcamentos — modo: ' + (MODE === 'simular' ? 'SIMULACAO (nada sera enviado)' : 'ENVIO de 1 orcamento') + ' ===');
   const connected = await mailStatus();
   out('Gmail conectado (/api/mail/status): ' + (connected === true ? 'sim' : connected === false ? 'NAO' : 'indeterminado'));
-  out('Destinatario interno QUOTE_RECIPIENT: ' + (env.QUOTE_RECIPIENT ? 'definido' : 'AUSENTE (usa o padrao da aplicacao)') + ' ; nenhum e-mail e enviado ao cliente');
+  out('Destinatario EFETIVO da API: ' + effectiveRecipient + ' (origem: ' + (recipientExplicit ? 'QUOTE_RECIPIENT valido do ambiente' : rawRecipient ? 'QUOTE_RECIPIENT INVALIDO -> padrao do codigo' : 'QUOTE_RECIPIENT ausente -> padrao do codigo') + ') ; nenhum e-mail e enviado ao cliente');
+  if (!recipientExplicit) out('  ATENCAO: destinatario nao configurado explicitamente; um envio exigira --destinatario ' + effectiveRecipient);
 
   const all = db.prepare("SELECT id, status, photo_count, attempts, mails_sent, last_error, created_at FROM quotes WHERE status <> 'sent' ORDER BY created_at, id").all();
   const sentN = db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE status = 'sent'").get().n;
@@ -118,13 +131,15 @@ async function mailStatus() {
 
   // ---------- envio de UM orcamento ----------
   if (connected !== true) stop(5, 'Gmail nao esta conectado (ou nao foi possivel verificar). Nenhum envio feito.');
+  if (DEST && DEST !== effectiveRecipient) stop(8, '--destinatario nao coincide exatamente com o destinatario efetivo da API (' + effectiveRecipient + '). Nenhum envio feito.');
+  if (!recipientExplicit && DEST !== effectiveRecipient) stop(8, 'destinatario nao configurado explicitamente: a API enviaria para ' + effectiveRecipient + ' (padrao do codigo). Confirme com --destinatario ' + effectiveRecipient + ' ou defina QUOTE_RECIPIENT valido no ambiente. Nenhum envio feito.');
   const matches = db.prepare('SELECT id, status, photo_count, attempts, mails_sent, last_error, created_at FROM quotes WHERE upper(substr(id, 1, 8)) = ?').all(REF);
   if (matches.length === 0) stop(6, 'REF ' + REF + ' nao encontrada.');
   if (matches.length > 1) stop(6, 'REF ' + REF + ' ambigua (' + matches.length + ' pedidos). Nenhum envio feito.');
   const q = matches[0];
   const ph = photoCheck(q); const why = blocker(q, ph);
   if (why) stop(7, 'pedido ' + REF + ': ' + why + '. Nenhum envio feito.');
-  out('\nPre-verificacoes OK para ' + REF + ' (status mail_failed, mails_sent=0, fotos ' + ph.reg + '/' + ph.prevu + ' integras). Enviando UMA chamada a /finalize ...');
+  out('\nPre-verificacoes OK para ' + REF + ' (destinatario ' + effectiveRecipient + ', status mail_failed, mails_sent=0, fotos ' + ph.reg + '/' + ph.prevu + ' integras). Enviando UMA chamada a /finalize ...');
 
   let httpStatus = null; let body = {}; let timedOut = false;
   try {
